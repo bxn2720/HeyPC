@@ -1,0 +1,32 @@
+{
+  "manifest_version": "0.3",
+  "name": "heypc",
+  "display_name": "HeyPC",
+  "version": "0.2.0",
+  "description": "Lets Claude control this Windows PC: apps, folders, volume, music and more.",
+  "long_description": "Opens and closes apps, folders and websites, controls volume and music, saves screenshots and runs PowerShell scripts. PowerShell, shutdown and restart always show a HeyPC window first and only run after you click Run.",
+  "author": { "name": "bxn2720", "url": "https://github.com/bxn2720" },
+  "repository": { "type": "git", "url": "https://github.com/bxn2720/HeyPC" },
+  "license": "MIT",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/HeyPC.exe",
+    "mcp_config": { "command": "${__dirname}/server/HeyPC.exe", "args": ["--mcp"], "env": {} }
+  },
+  "tools": [
+    { "name": "list_apps", "description": "List installed apps" },
+    { "name": "open_app", "description": "Open an app" },
+    { "name": "close_app", "description": "Close an app" },
+    { "name": "open_folder", "description": "Open a folder" },
+    { "name": "open_website", "description": "Open a website" },
+    { "name": "search_in_browser", "description": "Search Google or YouTube in the browser" },
+    { "name": "set_volume", "description": "Set the volume" },
+    { "name": "press_media_key", "description": "Control music and videos" },
+    { "name": "save_screenshot", "description": "Save a screenshot in Pictures" },
+    { "name": "show_desktop", "description": "Minimize all windows" },
+    { "name": "lock_pc", "description": "Lock the PC" },
+    { "name": "power", "description": "Shut down or restart, after a click" },
+    { "name": "run_powershell", "description": "Run a PowerShell script, after a click" }
+  ],
+  "compatibility": { "platforms": ["win32"] }
+}

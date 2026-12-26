@@ -64,6 +64,8 @@ namespace HeyPC
             var culture = new CultureInfo(config.Culture);
             engine = new SpeechRecognitionEngine(culture);
             engine.MaxAlternates = 5;
+            // Windows drops phrases below 20 percent before we see them. Interpret has finer limits.
+            engine.UpdateRecognizerSetting("CFGConfidenceRejectionThreshold", 5);
             engine.EndSilenceTimeout = TimeSpan.FromMilliseconds(500);
             engine.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(900);
 
@@ -88,6 +90,7 @@ namespace HeyPC
             engine.SpeechRecognized += OnRecognized;
             engine.SpeechRecognitionRejected += (s, e) =>
             {
+                if (Trace != null) Trace(string.Format("rejected      {0:0.00}  {1}", e.Result.Confidence, e.Result.Text));
                 var heard = Unclear(e.Result);
                 if (heard != null && Heard != null) Heard(this, heard);
             };
@@ -111,37 +114,38 @@ namespace HeyPC
 
         static GrammarBuilder BuildCommands(AppIndex apps, CultureInfo culture)
         {
+            Phrases p = Phrases.Current;
             string[] openable = apps.SpokenNames
                 .Concat(CommandParser.Sites.Keys)
-                .Concat(CommandParser.Folders)
+                .Concat(p.Folders.Keys)
                 .Distinct(StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
 
             var all = new Choices();
-            all.Add(CommandParser.FixedPhrases.ToArray());
+            all.Add(p.Fixed.Keys.ToArray());
 
-            var open = Build(culture, new Choices("öffne", "starte"));
-            open.Append(new GrammarBuilder(new Choices("den", "die", "das", "den Ordner")), 0, 1);
+            var open = Build(culture, new Choices(p.Open));
+            open.Append(new GrammarBuilder(new Choices(p.OpenArticles)), 0, 1);
             open.Append(new Choices(openable));
             all.Add(open);
 
             string[] closable = apps.SpokenNames.ToArray();
             if (closable.Length > 0)
             {
-                var close = Build(culture, new Choices("schließe", "beende"));
-                close.Append(new GrammarBuilder(new Choices("den", "die", "das")), 0, 1);
+                var close = Build(culture, new Choices(p.Close));
+                close.Append(new GrammarBuilder(new Choices(p.CloseArticles)), 0, 1);
                 close.Append(new Choices(closable));
                 all.Add(close);
             }
 
-            var volume = Build(culture, new Choices("Lautstärke auf", "stelle die Lautstärke auf"));
+            var volume = Build(culture, new Choices(p.Volume));
             volume.Append(new Choices(Enumerable.Range(0, 21).Select(i => (i * 5).ToString()).ToArray()));
-            volume.Append("Prozent");
+            volume.Append(p.Percent);
             all.Add(volume);
 
-            var search = Build(culture, new Choices("suche nach", "suche im Internet nach", "suche auf Google nach", "suche auf YouTube nach", "schreibe"));
-            search.AppendDictation();
-            all.Add(search);
+            var free = Build(culture, new Choices(p.FreeText));
+            free.AppendDictation();
+            all.Add(free);
 
             return Build(culture, all);
         }

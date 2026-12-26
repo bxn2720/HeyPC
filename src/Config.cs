@@ -14,8 +14,11 @@ namespace HeyPC
         public string WakeWord { get; set; }
         /// <summary>Extra spellings that sound like the wake word, comma separated.</summary>
         public string WakeVariants { get; set; }
+        /// <summary>Language you speak and language of the app: de-DE or en-US.</summary>
         public string Culture { get; set; }
         public string Model { get; set; }
+        /// <summary>false: free-form commands go to the Claude app. true: to the Claude API with a key.</summary>
+        public bool UseApi { get; set; }
         public bool SpeakReplies { get; set; }
         /// <summary>0..1 - higher means fewer false activations, but you have to speak more clearly.</summary>
         public double MinConfidence { get; set; }
@@ -25,17 +28,18 @@ namespace HeyPC
         public Config()
         {
             WakeWord = "Claude";
-            WakeVariants = SuggestVariants(WakeWord);
-            Culture = "de-DE";
+            Culture = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de" ? "de-DE" : "en-US";
+            WakeVariants = SuggestVariants(WakeWord, Culture);
             Model = "claude-opus-5-6";
             SpeakReplies = true;
             MinConfidence = 0.55;
             ApiKeyProtected = "";
         }
 
-        /// <summary>German spellings by ear, because the German recognizer reads foreign names literally.</summary>
-        public static string SuggestVariants(string wakeWord)
+        /// <summary>Spellings by ear, because the recognizer reads foreign names literally.</summary>
+        public static string SuggestVariants(string wakeWord, string culture)
         {
+            if (!culture.StartsWith("de")) return (wakeWord ?? "").Trim().ToLowerInvariant() == "claude" ? "Clod, Clawed" : "";
             switch ((wakeWord ?? "").Trim().ToLowerInvariant())
             {
                 case "claude": return "Klod, Klohd";
@@ -53,6 +57,13 @@ namespace HeyPC
         }
 
         public static Config Load()
+        {
+            Config c = Read();
+            L.German = c.Culture.StartsWith("de");
+            return c;
+        }
+
+        static Config Read()
         {
             try
             {

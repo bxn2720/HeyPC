@@ -25,6 +25,11 @@ namespace HeyPC
                 { "Notepad", new[] { "Editor", "Notepad" } },
                 { "Taschenrechner", new[] { "Rechner", "Calculator" } },
                 { "Rechner", new[] { "Rechner", "Calculator" } },
+                { "Settings", new[] { "Settings", "Einstellungen" } },
+                { "Calculator", new[] { "Calculator", "Rechner" } },
+                { "Camera", new[] { "Camera", "Kamera" } },
+                { "Photos", new[] { "Photos", "Fotos", "Microsoft Fotos" } },
+                { "File Explorer", new[] { "File Explorer", "Explorer", "Datei-Explorer" } },
                 { "Einstellungen", new[] { "Einstellungen", "Settings" } },
                 { "Task Manager", new[] { "Task-Manager", "Task Manager" } },
                 { "Visual Studio Code", new[] { "Visual Studio Code" } },
@@ -68,7 +73,7 @@ namespace HeyPC
             get { return idByName.Keys.OrderBy(n => n); }
         }
 
-        /// <summary>Everything one can say after "öffne".</summary>
+        /// <summary>Everything one can say after "open".</summary>
         public IEnumerable<string> SpokenNames
         {
             get
@@ -88,7 +93,7 @@ namespace HeyPC
         /// <summary>Resolves a spoken name to the exact Start menu name, or null.</summary>
         public string Find(string spoken)
         {
-            spoken = Regex.Replace((spoken ?? "").Trim(), @"^(den|die|das)\s+", "", RegexOptions.IgnoreCase);
+            spoken = Regex.Replace((spoken ?? "").Trim(), @"^(den|die|das|the|my)\s+", "", RegexOptions.IgnoreCase);
             if (spoken.Length == 0) return null;
 
             string exact = idByName.Keys.FirstOrDefault(n => string.Equals(n, spoken, StringComparison.CurrentCultureIgnoreCase));

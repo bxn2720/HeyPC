@@ -12,7 +12,7 @@ namespace HeyPC
     {
         ConfirmForm(Command c)
         {
-            Text = "HeyPC – Ausführen?";
+            Text = L.T("HeyPC – Run this?", "HeyPC – Ausführen?");
             Font = new Font("Segoe UI", 9.75f);
             BackColor = Theme.Back;
             ForeColor = Theme.Text;
@@ -23,11 +23,11 @@ namespace HeyPC
             TopMost = true;
             MinimizeBox = MaximizeBox = false;
 
-            string title = c.Type == "shutdown" ? "PC herunterfahren?"
-                : c.Type == "restart" ? "PC neu starten?"
-                : "Diesen Befehl ausführen?";
+            string title = c.Type == "shutdown" ? L.T("Shut down the PC?", "PC herunterfahren?")
+                : c.Type == "restart" ? L.T("Restart the PC?", "PC neu starten?")
+                : L.T("Run this command?", "Diesen Befehl ausführen?");
             string body = c.Type == "powershell" ? c.Value.Replace("\r\n", "\n").Replace("\n", "\r\n")
-                : "Speichere vorher deine Arbeit. Es geht nach 20 Sekunden los.";
+                : L.T("Save your work first. It starts after 20 seconds.", "Speichere vorher deine Arbeit. Es geht nach 20 Sekunden los.");
 
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), RowCount = 3, ColumnCount = 1 };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -45,11 +45,11 @@ namespace HeyPC
             {
                 layout.RowCount = 4;
                 layout.RowStyles.Insert(2, new RowStyle(SizeType.AutoSize));
-                layout.Controls.Add(new Label { Text = "Die Ausgabe geht an Claude, damit du eine Antwort bekommst.", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 10, 0, 0) });
+                layout.Controls.Add(new Label { Text = L.T("The output goes to Claude, so you get an answer.", "Die Ausgabe geht an Claude, damit du eine Antwort bekommst."), AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 10, 0, 0) });
             }
 
-            var run = Theme.Button("Ausführen");
-            var cancel = Theme.Button("Abbrechen");
+            var run = Theme.Button(L.T("Run", "Ausführen"));
+            var cancel = Theme.Button(L.T("Cancel", "Abbrechen"));
             run.DialogResult = DialogResult.Yes;
             cancel.DialogResult = DialogResult.Cancel;
             var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 12, 0, 0) };
@@ -67,7 +67,7 @@ namespace HeyPC
         public static bool Ask(Form owner, Command c)
         {
             using (var f = new ConfirmForm(c))
-                return (owner.Visible ? f.ShowDialog(owner) : f.ShowDialog()) == DialogResult.Yes;
+                return (owner != null && owner.Visible ? f.ShowDialog(owner) : f.ShowDialog()) == DialogResult.Yes;
         }
     }
 
@@ -75,7 +75,7 @@ namespace HeyPC
     {
         public SettingsForm(Config config)
         {
-            Text = "HeyPC – Einstellungen";
+            Text = L.T("HeyPC – Settings", "HeyPC – Einstellungen");
             Font = new Font("Segoe UI", 9.75f);
             BackColor = Theme.Back;
             ForeColor = Theme.Text;
@@ -86,26 +86,40 @@ namespace HeyPC
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
             var t = new TableLayoutPanel { AutoSize = true, Padding = new Padding(16), ColumnCount = 1 };
-            var wake = Field(t, "Aktivierungswort", "Zwei oder mehr Silben werden am besten erkannt.", config.WakeWord);
-            var variants = Field(t, "Klingt auch wie (optional)", "Schreibweisen nach Gehör, mit Komma getrennt. Hilft bei fremdsprachigen Wörtern.", config.WakeVariants);
-            var key = Field(t, "Claude-API-Key (optional)", "Für freie Befehle. Wird verschlüsselt auf diesem PC gespeichert.", "");
+            var wake = Field(t, L.T("Wake word", "Aktivierungswort"), L.T("Two or more syllables work best.", "Zwei oder mehr Silben werden am besten erkannt."), config.WakeWord);
+            var variants = Field(t, L.T("Also sounds like (optional)", "Klingt auch wie (optional)"), L.T("Spellings by ear, separated by commas. Helps with foreign words.", "Schreibweisen nach Gehör, mit Komma getrennt. Hilft bei fremdsprachigen Wörtern."), config.WakeVariants);
+            t.Controls.Add(new Label { Text = L.T("Free-form commands", "Freie Befehle"), AutoSize = true, Margin = new Padding(0, 12, 0, 2) });
+            var useApp = new RadioButton { Text = L.T("Through the Claude app (no API key)", "Über die Claude-App (ohne API-Key)"), AutoSize = true, Checked = !config.UseApi };
+            var useApi = new RadioButton { Text = L.T("Through the Claude API (needs a key, costs extra)", "Über die Claude-API (braucht einen Key, kostet extra)"), AutoSize = true, Checked = config.UseApi };
+            var connect = Theme.Button(L.T("Connect to the Claude app …", "Mit der Claude-App verbinden …"));
+            connect.Click += (s, e) => ShowExtension();
+            t.Controls.Add(useApp);
+            t.Controls.Add(connect);
+            t.Controls.Add(useApi);
+            var key = Field(t, L.T("Claude API key (optional)", "Claude-API-Key (optional)"), L.T("Only for the Claude API. Stored encrypted on this PC.", "Für freie Befehle. Wird verschlüsselt auf diesem PC gespeichert."), "");
             key.UseSystemPasswordChar = true;
-            var removeKey = new CheckBox { Text = "Gespeicherten Key löschen", AutoSize = true, Visible = !string.IsNullOrEmpty(config.ApiKeyProtected) };
+            var removeKey = new CheckBox { Text = L.T("Delete the stored key", "Gespeicherten Key löschen"), AutoSize = true, Visible = !string.IsNullOrEmpty(config.ApiKeyProtected) };
             t.Controls.Add(removeKey);
 
             var sensitivityLabel = new Label { AutoSize = true, Margin = new Padding(0, 10, 0, 0) };
             var sensitivity = new TrackBar { Minimum = 20, Maximum = 90, TickFrequency = 10, Width = 400, Value = Math.Max(20, Math.Min(90, (int)(config.MinConfidence * 100))) };
-            EventHandler show = (s, e) => sensitivityLabel.Text = "Mindest-Sicherheit: " + sensitivity.Value + " % (niedriger = reagiert schneller, aber öfter aus Versehen)";
+            EventHandler show = (s, e) => sensitivityLabel.Text = L.T("Minimum confidence: ", "Mindest-Sicherheit: ") + sensitivity.Value + L.T(" % (lower = reacts more easily, but also by accident)", " % (niedriger = reagiert schneller, aber öfter aus Versehen)");
             sensitivity.ValueChanged += show;
             show(null, null);
             t.Controls.Add(sensitivityLabel);
             t.Controls.Add(sensitivity);
 
-            var speak = new CheckBox { Text = "Antworten vorlesen", Checked = config.SpeakReplies, AutoSize = true };
+            var speak = new CheckBox { Text = L.T("Read answers aloud", "Antworten vorlesen"), Checked = config.SpeakReplies, AutoSize = true };
             t.Controls.Add(speak);
 
-            var save = Theme.Button("Speichern");
-            var cancel = Theme.Button("Abbrechen");
+            t.Controls.Add(new Label { Text = L.T("Language", "Sprache"), AutoSize = true, Margin = new Padding(0, 10, 0, 2) });
+            var language = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel, ForeColor = Theme.Text, Width = 200 };
+            language.Items.AddRange(new object[] { "English", "Deutsch" });
+            language.SelectedIndex = config.Culture.StartsWith("de") ? 1 : 0;
+            t.Controls.Add(language);
+
+            var save = Theme.Button(L.T("Save", "Speichern"));
+            var cancel = Theme.Button(L.T("Cancel", "Abbrechen"));
             cancel.DialogResult = DialogResult.Cancel;
             var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 14, 0, 0) };
             buttons.Controls.Add(cancel);
@@ -120,19 +134,37 @@ namespace HeyPC
                 string word = wake.Text.Trim();
                 if (word.Length < 2)
                 {
-                    MessageBox.Show(this, "Gib ein Aktivierungswort mit mindestens zwei Buchstaben ein.", "HeyPC");
+                    MessageBox.Show(this, L.T("Enter a wake word with at least two letters.", "Gib ein Aktivierungswort mit mindestens zwei Buchstaben ein."), "HeyPC");
                     return;
                 }
                 // Variants belong to the old word, so replace them if only the word was changed.
-                bool newWord = !string.Equals(word, config.WakeWord, StringComparison.CurrentCultureIgnoreCase);
-                config.WakeVariants = newWord && variants.Text == config.WakeVariants ? Config.SuggestVariants(word) : variants.Text.Trim();
+                string culture = language.SelectedIndex == (config.Culture.StartsWith("de") ? 1 : 0) ? config.Culture : language.SelectedIndex == 1 ? "de-DE" : "en-US";
+                bool newWord = config.Culture != culture || !string.Equals(word, config.WakeWord, StringComparison.CurrentCultureIgnoreCase);
+                config.WakeVariants = newWord && variants.Text == config.WakeVariants ? Config.SuggestVariants(word, culture) : variants.Text.Trim();
                 config.WakeWord = word;
+                config.Culture = culture;
+                config.UseApi = useApi.Checked;
                 config.MinConfidence = sensitivity.Value / 100.0;
                 config.SpeakReplies = speak.Checked;
                 if (removeKey.Checked) config.SetApiKey("");
                 if (key.Text.Trim().Length > 0) config.SetApiKey(key.Text);
                 DialogResult = DialogResult.OK;
             };
+        }
+
+        /// <summary>The user installs the extension in the Claude app, which shows what it may do.</summary>
+        void ShowExtension()
+        {
+            string file = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "HeyPC.mcpb");
+            if (!System.IO.File.Exists(file))
+            {
+                MessageBox.Show(this, L.T("HeyPC.mcpb is missing. Run build.cmd again.", "HeyPC.mcpb fehlt. Starte build.cmd noch einmal."), "HeyPC");
+                return;
+            }
+            System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + file + "\"");
+            MessageBox.Show(this, L.T(
+                "Once, so that Claude can control this PC:\n\n1. Open the Claude app, then Settings > Extensions.\n2. Drag HeyPC.mcpb from the Explorer window into it, or choose Advanced settings > Install Extension.\n3. Check the details and confirm.",
+                "Einmalig, damit Claude diesen PC steuern kann:\n\n1. Öffne die Claude-App und dort Einstellungen > Erweiterungen.\n2. Zieh HeyPC.mcpb aus dem Explorer-Fenster hinein oder wähle Erweiterte Einstellungen > Erweiterung installieren.\n3. Prüf die Angaben und bestätige."), "HeyPC");
         }
 
         static TextBox Field(TableLayoutPanel t, string label, string help, string value)

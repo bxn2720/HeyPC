@@ -20,13 +20,13 @@ function Test-Hash($path, $hash) {
 $null = New-Item -ItemType Directory -Force $target
 foreach ($f in $files) {
     $path = Join-Path $target $f.Name
-    if (Test-Hash $path $f.Hash) { Write-Host "$($f.Name) ist schon da."; continue }
-    Write-Host "Lade $($f.Name) ($($f.Size)) ..."
+    if (Test-Hash $path $f.Hash) { Write-Host "$($f.Name) is already there."; continue }
+    Write-Host "Downloading $($f.Name) ($($f.Size)) ..."
     & "$env:WINDIR\System32\curl.exe" -L --fail --progress-bar -o "$path.part" $f.Url
-    if ($LASTEXITCODE -ne 0) { throw "Download fehlgeschlagen: $($f.Url)" }
+    if ($LASTEXITCODE -ne 0) { throw "Download failed: $($f.Url)" }
     if (-not (Test-Hash "$path.part" $f.Hash)) {
         Remove-Item "$path.part"
-        throw "Die Pruefsumme von $($f.Name) stimmt nicht. Es wurde nichts installiert."
+        throw "The checksum of $($f.Name) is wrong. Nothing was installed."
     }
     Move-Item -Force "$path.part" $path
 }
@@ -43,4 +43,4 @@ try {
     }
 } finally { $zip.Dispose() }
 Remove-Item $zipPath
-Write-Host 'Fertig. Starte HeyPC neu, dann ist die genaue Erkennung an.'
+Write-Host 'Done. Restart HeyPC to turn on accurate recognition.'

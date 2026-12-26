@@ -8,4 +8,6 @@ if not exist "%FW%\csc.exe" set "FW=%WINDIR%\Microsoft.NET\Framework\v4.0.30319"
   /r:"%FW%\WPF\System.Speech.dll" /r:System.Web.Extensions.dll /r:System.Security.dll /r:Microsoft.CSharp.dll ^
   /r:System.Windows.Forms.dll /r:System.Drawing.dll src\*.cs
 if errorlevel 1 exit /b 1
-echo HeyPC.exe ist fertig.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File extension\pack.ps1
+if errorlevel 1 exit /b 1
+echo HeyPC.exe and HeyPC.mcpb are ready.

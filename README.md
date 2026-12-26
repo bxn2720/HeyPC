@@ -1,106 +1,120 @@
 # HeyPC
 
-Sprachsteuerung für Windows mit frei wählbarem Aktivierungswort. Du sagst „Claude“ (oder ein eigenes Wort) und dann, was dein PC tun soll.
+Voice control for Windows with a wake word of your choice. Say "Claude" (or your own word), then what your PC should do.
 
-> **Beta 0.1.** Die Oberfläche und die Befehle sind auf Deutsch.
-> *English: an offline wake-word voice assistant for Windows, German only for now. No dependencies, builds with the C# compiler that ships with Windows.*
+> **Beta 0.2.** Speak English or German. Wake word and commands are recognized on your PC.
 
 ![HeyPC](docs/main.png)
 
-## Loslegen
+## Get started
 
-Du brauchst Windows 10 oder 11, ein Mikrofon und das deutsche Sprachpaket mit Spracherkennung. Sonst muss nichts installiert werden.
+You need Windows 10 or 11, a microphone, and the English (US) or German language pack with speech recognition. There is nothing else to install.
 
-1. Repo herunterladen (**Code → Download ZIP**) und entpacken, oder klonen.
-2. `build.cmd` doppelklicken. Das erzeugt `HeyPC.exe`.
-3. `HeyPC.exe` starten und „**Claude, öffne den Rechner**“ sagen.
+1. Download the repo (**Code → Download ZIP**) and unpack it, or clone it.
+2. Double-click `build.cmd`. It creates `HeyPC.exe` with the compiler that ships with Windows.
+3. Start `HeyPC.exe` and say "**Claude, open the calculator**".
 
-Du kannst auch nur „Claude“ sagen, auf den Ton warten und dann innerhalb von 8 Sekunden den Befehl sprechen. Minimiert hört HeyPC im Infobereich neben der Uhr weiter zu. Schließen beendet es.
+You can also say just "Claude", wait for the sound, and speak your command within 8 seconds. When minimized, HeyPC keeps listening next to the clock. Closing the window ends it.
 
-## Befehle
+The app follows your Windows language. You can switch between English and German in the settings.
 
-Diese Befehle funktionieren offline und ohne Konto:
+## Commands
 
-| Du sagst | Was passiert |
-|---|---|
-| öffne / schließe *App* | Jede App aus deinem Startmenü |
-| öffne Downloads, Dokumente, Bilder … | Öffnet den Ordner |
-| öffne YouTube, GitHub, Netflix … | Öffnet die Website |
-| suche nach … / suche auf YouTube nach … | Sucht im Browser |
-| lauter, leiser, stumm, Lautstärke auf 50 Prozent | Lautstärke |
-| Pause, nächstes Lied, vorheriges Lied | Musik und Videos |
-| schreibe … | Tippt den Text in das aktive Fenster |
-| Screenshot, zeige den Desktop, sperre den PC | |
-| wie spät ist es, welcher Tag ist heute | |
-| PC herunterfahren, PC neu starten | Fragt vorher nach |
+These work offline and without an account:
 
-### Bessere Erkennung mit Whisper (empfohlen)
+| English | German | What happens |
+|---|---|---|
+| open / close *app* | öffne / schließe *App* | Any app in your Start menu |
+| open Downloads, Documents, Pictures … | öffne Downloads, Dokumente, Bilder … | Opens the folder |
+| open YouTube, GitHub, Netflix … | öffne YouTube, GitHub, Netflix … | Opens the website |
+| search for … / search YouTube for … | suche nach … / suche auf YouTube nach … | Searches in the browser |
+| louder, quieter, mute, volume to 50 percent | lauter, leiser, stumm, Lautstärke auf 50 Prozent | Volume |
+| pause, next song, previous song | Pause, nächstes Lied, vorheriges Lied | Music and videos |
+| type … | schreibe … | Types into the active window |
+| take a screenshot | mach einen Screenshot | Saves it in Pictures\HeyPC |
+| show the desktop, lock the PC | zeige den Desktop, sperre den PC | |
+| what time is it, what day is it | wie spät ist es, welcher Tag ist heute | |
+| shut down the PC, restart the PC | PC herunterfahren, PC neu starten | Asks first |
 
-Starte einmal `setup-whisper.cmd` und danach HeyPC neu. Das lädt [whisper.cpp](https://github.com/ggml-org/whisper.cpp) und ein Sprachmodell herunter (rund 200 MB) und prüft beide Dateien per Prüfsumme.
+### Better recognition with Whisper (recommended)
 
-Whisper übernimmt dann alles frei Gesprochene: Suchbegriffe, Diktate und freie Befehle. Es läuft ebenfalls nur auf deinem PC und braucht je Satz etwa eine Sekunde (gemessen auf einem Prozessor mit 16 Threads). Feste Befehle wie „öffne den Rechner“ laufen weiter sofort über Windows.
+Run `setup-whisper.cmd` once, then restart HeyPC. It downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a language model (about 200 MB) and verifies both by checksum.
 
-| Gesagt | Nur Windows | Mit Whisper |
+Whisper then handles everything you say freely: search terms, dictation and free-form commands. It also runs only on your PC and takes about one second per sentence (measured on a processor with 16 threads). Fixed commands still run at once.
+
+| Said (German) | Windows only | With Whisper |
 |---|---|---|
 | öffne Discord und danach Spotify | Öffne die Scott und danach Swardt die frei | öffne Discord und danach Spotify |
 | suche auf YouTube nach Minecraft Tutorial | suche auf YouTube nach mein Kräfte Toto Rehe | suche auf YouTube nach Minecraft Tutorial |
 
-Zum Entfernen löschst du den Ordner `whisper`.
+To remove it, delete the folder `whisper`.
 
-### Freie Befehle mit Claude (optional)
+## Free-form commands with the Claude app
 
-Trag in den Einstellungen einen [Claude-API-Key](https://platform.claude.com/) ein. Dann gehen auch Sätze, die nicht in der Tabelle stehen, zum Beispiel „Claude, welche fünf Dateien in meinen Downloads sind am größten?“. Die Nutzung der API kostet Geld und wird über dein Console-Konto abgerechnet.
+Anything that is not in the table goes to your normal [Claude desktop app](https://claude.com/download). You need no API key.
 
-Standardmodell ist `claude-opus-5-6`. In `config.json` kannst du unter `Model` ein anderes eintragen.
+1. You say "Claude, which five files in my downloads are the largest?"
+2. HeyPC opens a new chat in the Claude app with your sentence filled in.
+3. You say "**send it**" or press Enter. The Claude app does not send it by itself.
+4. Claude uses the HeyPC extension to do it on your PC, and answers in the chat.
 
-## Aktivierungswort ändern
+**Set up the extension once:** in HeyPC, open **Settings → Connect to the Claude app**. It shows you `HeyPC.mcpb`. In the Claude app, go to **Settings → Extensions** and drag the file in, or choose **Advanced settings → Install Extension**. The Claude app may ask before it uses a tool for the first time.
 
-**Einstellungen → Aktivierungswort.** Gut sind Wörter mit zwei oder mehr Silben, die im Alltag selten fallen, etwa „Computer“.
+The extension also works without your voice: just type to Claude what your PC should do.
 
-Der Erkenner liest Wörter deutsch aus. Trag bei fremdsprachigen Wörtern deshalb unter „Klingt auch wie“ ein, wie sie sich anhören, zum Beispiel `Dscharwis` für „Jarvis“. Für Claude und Jarvis ist das schon hinterlegt.
+### Or with the Claude API
 
-Reagiert HeyPC zu selten, senk die Mindest-Sicherheit. Reagiert es ungewollt, erhöh sie.
+If you prefer spoken answers without the Claude app, choose the Claude API in the settings and enter an [API key](https://platform.claude.com/). The API is billed separately from a Claude plan. The default model is `claude-opus-5-6`; you can change `Model` in `config.json`.
 
-## Sicherheit und Datenschutz
+## Change the wake word
 
-- **Aktivierungswort und Befehle werden auf deinem PC erkannt.** Es wird kein Ton verschickt. Für Whisper liegt der einzelne Satz etwa eine Sekunde lang als Datei im Temp-Ordner und wird danach gelöscht.
-- **Mit API-Key** geht der erkannte Text eines freien Befehls an die Claude-API, dazu die letzten Anfragen der Sitzung und die Namen deiner installierten Apps. Führst du ein vorgeschlagenes Skript aus, geht auch dessen Ausgabe an Claude, damit du eine gesprochene Antwort bekommst. Ohne Key wird nichts gesendet.
-- **PowerShell-Befehle von Claude laufen nie von allein.** Du siehst das ganze Skript und musst auf „Ausführen“ klicken. Dasselbe gilt für Herunterfahren und Neustarten. Per Stimme lässt sich das nicht bestätigen, weil auch ein Video „ja“ sagen könnte.
-- **Alle anderen Aktionen laufen sofort**, auch wenn jemand anderes im Raum sie sagt.
-- Der API-Key liegt verschlüsselt (Windows DPAPI) in `config.json` neben der App und wird nicht mit ins Repo übernommen.
+**Settings → Wake word.** Words with two or more syllables that you rarely say work best, for example "Computer".
 
-![Bestätigung vor einem PowerShell-Befehl](docs/confirm.png)
+The recognizer reads words the way your language is spelled. For foreign words, enter spellings by ear under "Also sounds like", for example `Dscharwis` for "Jarvis" in German. For Claude this is already set up.
 
-## Bekannte Grenzen
+If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accident, raise it.
 
-- Ohne Whisper werden frei gesprochene Sätze oft falsch verstanden.
-- Bisher nur mit einer Computerstimme getestet. Rückmeldungen mit echten Stimmen und Mikrofonen sind willkommen.
-- Englische App-Namen werden manchmal nicht verstanden. Schreibweisen nach Gehör lassen sich in `src/AppIndex.cs` unter `Aliases` ergänzen.
-- Laute Musik oder Videos stören die Erkennung.
+## Security and privacy
 
-## Entwicklung
+- **Wake word and commands are recognized on your PC.** No audio is sent anywhere. For Whisper, a single sentence is stored as a temporary file for about a second and then deleted.
+- **Free-form commands** send the recognized text to the Claude app or the Claude API. The API also gets the last requests of the session, the names of your installed apps, and the output of scripts you approve. In the Claude app, Claude gets what the extension's tools return.
+- **PowerShell scripts from Claude never run on their own.** HeyPC shows you the whole script, and you have to click "Run". The same goes for shutting down and restarting, and it also holds in the Claude app. You cannot confirm by voice, because a video could say "yes" too.
+- **"Send it" only works** within 60 seconds after HeyPC filled in a chat, and only while the Claude app is in front.
+- **All other actions run at once**, even if someone else in the room says them.
+- An API key is stored encrypted (Windows DPAPI) in `config.json` next to the app and is never committed.
+
+![Confirmation before a PowerShell script](docs/confirm.png)
+
+## Known limits
+
+- Without Whisper, free speech is often misunderstood.
+- So far tested only with synthetic voices. Feedback with real voices and microphones is welcome.
+- Whisper has only been tested with German sentences.
+- Loud music or videos interfere with recognition.
+
+## Development
 
 ```
 build.cmd
 HeyPC.exe --selftest selftest.log
 ```
 
-Einzelne Teile laufen mit einem Namen dahinter: `logic`, `whisper`, `claude`, `computer` oder `jarvis`.
+The self test lets the Windows voices speak commands into audio files and sends them through the real recognizer. It uses neither microphone nor speakers and controls nothing on the PC. To run one part, add its name: `logic`, `whisper`, `claude`, `computer`, `jarvis` or `english`. The speech tests need both language packs.
 
-Der Selbsttest lässt die Windows-Stimme Befehle in Audiodateien sprechen und schickt sie durch die echte Erkennung. Er nutzt weder Mikrofon noch Lautsprecher und führt nichts aus.
-
-| Datei | Aufgabe |
+| File | Purpose |
 |---|---|
-| `src/Voice.cs` | Aktivierungswort und Spracherkennung |
-| `src/Whisper.cs` | Genauere Erkennung freier Sätze |
-| `src/Commands.cs` | Eingebaute Befehle |
-| `src/AppIndex.cs` | Installierte Apps finden |
-| `src/Brain.cs` | Anfrage an Claude |
-| `src/Executor.cs` | Aktionen ausführen |
-| `src/MainForm.cs`, `src/Dialogs.cs` | Oberfläche |
+| `src/Voice.cs` | Wake word and speech recognition |
+| `src/Whisper.cs` | Better recognition of free speech |
+| `src/Commands.cs` | Built-in commands in both languages |
+| `src/AppIndex.cs` | Finds installed apps |
+| `src/ClaudeApp.cs` | Hands sentences to the Claude app |
+| `src/McpServer.cs`, `extension/` | Extension for the Claude app (`HeyPC.exe --mcp`) |
+| `src/Brain.cs` | Requests to the Claude API |
+| `src/Executor.cs` | Carries out actions |
+| `src/MainForm.cs`, `src/Dialogs.cs`, `src/L.cs` | User interface and languages |
 
-Ideen und Pull Requests sind willkommen.
+Ideas and pull requests are welcome.
 
-## Lizenz
+## License
 
-[MIT](LICENSE). HeyPC ist ein unabhängiges Projekt und gehört nicht zu Anthropic.
+[MIT](LICENSE). HeyPC is an independent project and not affiliated with Anthropic.

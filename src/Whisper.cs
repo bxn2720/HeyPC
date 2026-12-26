@@ -29,7 +29,7 @@ namespace HeyPC
             language = config.Culture.Split('-')[0];
             // Words Whisper should expect. It also makes it spell the wake word the way we do.
             string wake = config.WakeWord.Replace("\"", "").Replace("\\", "");
-            prompt = wake + ", öffne YouTube. " + wake + ", suche nach Minecraft. Discord, Spotify, Steam, Chrome, GitHub, PowerShell.";
+            prompt = wake + L.T(", open YouTube. ", ", öffne YouTube. ") + wake + L.T(", search for Minecraft.", ", suche nach Minecraft.") + " Discord, Spotify, Steam, Chrome, GitHub, PowerShell.";
         }
 
         /// <summary>Returns null when Whisper is not set up.</summary>
@@ -105,9 +105,9 @@ namespace HeyPC
                     if (!p.WaitForExit(TimeoutMs))
                     {
                         try { p.Kill(); } catch (Exception) { }
-                        throw new TimeoutException("Whisper antwortet nicht.");
+                        throw new TimeoutException(L.T("Whisper does not respond.", "Whisper antwortet nicht."));
                     }
-                    if (p.ExitCode != 0) throw new InvalidOperationException("Whisper ist fehlgeschlagen (" + p.ExitCode + ").");
+                    if (p.ExitCode != 0) throw new InvalidOperationException(L.T("Whisper failed (", "Whisper ist fehlgeschlagen (") + p.ExitCode + ").");
                     return Clean(output.Result);
                 }
             }
@@ -123,7 +123,7 @@ namespace HeyPC
         {
             text = Regex.Replace(text ?? "", @"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪", " ");
             text = Regex.Replace(text, @"\s+", " ").Trim();
-            if (Regex.IsMatch(text, @"^(Untertitel|Vielen Dank(?: fürs Zuschauen)?[.!]*$|Copyright)", RegexOptions.IgnoreCase)) return "";
+            if (Regex.IsMatch(text, @"^(Untertitel|Vielen Dank(?: fürs Zuschauen)?[.!]*$|Thank you(?: (?:very much|for watching))?[.!]*$|Thanks for watching|Subtitles|Copyright)", RegexOptions.IgnoreCase)) return "";
             return text.Any(char.IsLetterOrDigit) ? text : "";
         }
 

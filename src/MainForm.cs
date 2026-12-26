@@ -67,6 +67,7 @@ namespace HeyPC
         readonly CommandParser parser;
         readonly Executor executor;
         readonly Brain brain;
+        readonly ClaudeApp claudeApp = new ClaudeApp();
         readonly SpeechSynthesizer synth = new SpeechSynthesizer();
         readonly Timer awakeTimer = new Timer { Interval = AwakeSeconds * 1000 };
 
@@ -75,12 +76,12 @@ namespace HeyPC
         readonly Label hint = new Label { AutoSize = true, ForeColor = Theme.Muted };
         readonly RichTextBox log = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Theme.Panel, ForeColor = Theme.Text, TabStop = false };
         readonly TextBox input = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, BackColor = Theme.Panel, ForeColor = Theme.Text, Font = new Font("Segoe UI", 11f) };
-        readonly Button micButton = Theme.Button("Mikrofon aus");
+        readonly Button micButton = Theme.Button(L.T("Turn mic off", "Mikrofon aus"));
         readonly NotifyIcon tray = new NotifyIcon();
 
         Voice voice;
         Whisper whisper;
-        bool micOn = true, busy, checking, quitting;
+        bool micOn = true, busy, checking, quitting, listenNext;
         DateTime ignoreUntil = DateTime.MinValue;
 
         public MainForm()
@@ -92,18 +93,19 @@ namespace HeyPC
             BuildUi();
 
             awakeTimer.Tick += (s, e) => Sleep();
-            synth.SpeakCompleted += (s, e) => { ignoreUntil = DateTime.Now.AddMilliseconds(400); };
+            synth.SpeakCompleted += (s, e) => { ignoreUntil = DateTime.Now.AddMilliseconds(400); if (listenNext) ListenNext(); };
             try { synth.SelectVoiceByHints(VoiceGender.NotSet, VoiceAge.NotSet, 0, new CultureInfo(config.Culture)); }
             catch (Exception) { /* default voice */ }
 
             Shown += (s, e) =>
             {
-                Write("HeyPC", apps.Names.Count() + " Apps gefunden. " + (brain.Available
-                    ? "Freie Befehle über Claude sind an."
-                    : "Für freie Befehle trag in den Einstellungen einen Claude-API-Key ein. Die eingebauten Befehle gehen auch ohne."), Theme.Muted);
+                Write("HeyPC", apps.Names.Count() + L.T(" apps found. ", " Apps gefunden. ") + (
+                    brain.Available ? L.T("Free-form commands go to the Claude API.", "Freie Befehle gehen an die Claude-API.")
+                    : ClaudeApp.Installed ? L.T("Free-form commands go to your Claude app.", "Freie Befehle gehen an deine Claude-App.")
+                    : L.T("For free-form commands, install the Claude app.", "Für freie Befehle installiere die Claude-App.")), Theme.Muted);
                 StartVoice();
-                Write("HeyPC", whisper != null ? "Genaue Erkennung für freie Sätze (Whisper) ist an."
-                    : "Für bessere Erkennung freier Sätze starte einmal setup-whisper.cmd.", Theme.Muted);
+                Write("HeyPC", whisper != null ? L.T("Accurate recognition of free speech (Whisper) is on.", "Genaue Erkennung für freie Sätze (Whisper) ist an.")
+                    : L.T("For better recognition of free speech, run setup-whisper.cmd once.", "Für bessere Erkennung freier Sätze starte einmal setup-whisper.cmd."), Theme.Muted);
             };
         }
 
@@ -135,15 +137,15 @@ namespace HeyPC
             var logFrame = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Panel, Padding = new Padding(12), Margin = new Padding(0) };
             logFrame.Controls.Add(log);
 
-            var inputLabel = new Label { Text = "Oder tippen:", AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
+            var inputLabel = new Label { Text = L.T("Or type:", "Oder tippen:"), AutoSize = true, ForeColor = Theme.Muted, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
             var inputRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 12, 0, 8) };
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             inputRow.Controls.Add(inputLabel, 0, 0);
             inputRow.Controls.Add(input, 1, 0);
 
-            var settings = Theme.Button("Einstellungen");
-            var help = Theme.Button("Befehle");
+            var settings = Theme.Button(L.T("Settings", "Einstellungen"));
+            var help = Theme.Button(L.T("Commands", "Befehle"));
             var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
             buttons.Controls.AddRange(new Control[] { micButton, settings, help });
 
@@ -169,9 +171,9 @@ namespace HeyPC
             };
 
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Öffnen", null, (s, e) => ShowWindow());
-            menu.Items.Add("Mikrofon an/aus", null, (s, e) => ToggleMic());
-            menu.Items.Add("Beenden", null, (s, e) => { quitting = true; Close(); });
+            menu.Items.Add(L.T("Open", "Öffnen"), null, (s, e) => ShowWindow());
+            menu.Items.Add(L.T("Microphone on/off", "Mikrofon an/aus"), null, (s, e) => ToggleMic());
+            menu.Items.Add(L.T("Exit", "Beenden"), null, (s, e) => { quitting = true; Close(); });
             tray.Icon = Icon;
             tray.Text = "HeyPC";
             tray.ContextMenuStrip = menu;
@@ -229,7 +231,7 @@ namespace HeyPC
                 {
                     if (voice != null) { voice.Dispose(); voice = null; }
                     micOn = false;
-                    Write("Fehler", "Das Mikrofon oder die Spracherkennung (" + config.Culture + ") ist nicht verfügbar. " + e.Message, Theme.Error);
+                    Write(L.T("Error", "Fehler"), L.T("The microphone or the speech recognition (", "Das Mikrofon oder die Spracherkennung (") + config.Culture + L.T(") is not available. ", ") ist nicht verfügbar. ") + e.Message, Theme.Error);
                 }
             }
             Sleep();
@@ -272,7 +274,7 @@ namespace HeyPC
         {
             busy = true;
             awakeTimer.Stop();
-            SetStatus("Einen Moment …", "Ich höre genauer hin.", Theme.Busy);
+            SetStatus(L.T("One moment …", "Einen Moment …"), L.T("Listening more closely.", "Ich höre genauer hin."), Theme.Busy);
             string text = e.Text;
             var alternatives = new List<string>(e.Alternatives);
             try
@@ -284,7 +286,7 @@ namespace HeyPC
                     text = better;
                 }
             }
-            catch (Exception ex) { Write("Fehler", ex.Message, Theme.Error); }
+            catch (Exception ex) { Write(L.T("Error", "Fehler"), ex.Message, Theme.Error); }
 
             if (text.Length > 0) Obey(text, alternatives);
             else
@@ -300,19 +302,19 @@ namespace HeyPC
             if (voice != null) voice.Awake = true;
             awakeTimer.Stop();
             awakeTimer.Start();
-            SetStatus("Ja? Ich höre.", "Sag jetzt deinen Befehl.", Theme.Accent);
+            SetStatus(L.T("Yes? I am listening.", "Ja? Ich höre."), L.T("Say your command now.", "Sag jetzt deinen Befehl."), Theme.Accent);
         }
 
         void Sleep()
         {
             awakeTimer.Stop();
             if (voice != null) voice.Awake = false;
-            micButton.Text = micOn ? "Mikrofon aus" : "Mikrofon an";
-            if (micOn) SetStatus("Sag „" + config.WakeWord + "“", "Zum Beispiel: „" + config.WakeWord + ", öffne den Rechner“", Theme.Accent);
+            micButton.Text = micOn ? L.T("Turn mic off", "Mikrofon aus") : L.T("Turn mic on", "Mikrofon an");
+            if (micOn) SetStatus(L.T("Say “", "Sag „") + config.WakeWord + L.T("”", "“"), L.T("For example: “", "Zum Beispiel: „") + config.WakeWord + L.T(", open the calculator”", ", öffne den Rechner“"), Theme.Accent);
             else
             {
                 orb.Level = 0;
-                SetStatus("Mikrofon ist aus", "Du kannst unten tippen.", Theme.Muted);
+                SetStatus(L.T("Microphone is off", "Mikrofon ist aus"), L.T("You can type below.", "Du kannst unten tippen."), Theme.Muted);
             }
         }
 
@@ -329,18 +331,28 @@ namespace HeyPC
         {
             busy = true;
             awakeTimer.Stop();
-            Write("Du", text, Theme.Accent);
-            SetStatus("Einen Moment …", text, Theme.Busy);
+            Write(L.T("You", "Du"), text, Theme.Accent);
+            SetStatus(L.T("One moment …", "Einen Moment …"), text, Theme.Busy);
             try
             {
                 Command command = parser.Parse(text);
-                if (command != null)
+                if (command != null && command.Type == Command.SendToClaude)
+                {
+                    Answer(claudeApp.Send());
+                }
+                else if (command != null)
                 {
                     Answer(await Execute(command));
                 }
+                else if (!brain.Available && ClaudeApp.Installed)
+                {
+                    claudeApp.Open(text);
+                    Answer(L.T("I put it into the Claude app. Say “send it” or press Enter.", "Steht in der Claude-App. Sag „absenden“ oder drück Enter."));
+                    listenNext = true;
+                }
                 else if (!brain.Available)
                 {
-                    Answer("Das habe ich nicht verstanden.");
+                    Answer(L.T("I did not understand that.", "Das habe ich nicht verstanden."));
                 }
                 else
                 {
@@ -357,14 +369,23 @@ namespace HeyPC
                     if (output.Length > 0) Answer(await Task.Run(() => brain.Explain(output)));
                 }
             }
-            catch (OperationCanceledException) { Answer("Okay, abgebrochen."); }
+            catch (OperationCanceledException) { Answer(L.T("Okay, cancelled.", "Okay, abgebrochen.")); }
             catch (UserError e) { Fail(e.Message); }
-            catch (Exception e) { Fail("Das hat nicht geklappt: " + e.Message); }
+            catch (Exception e) { Fail(L.T("That did not work: ", "Das hat nicht geklappt: ") + e.Message); }
             finally
             {
                 busy = false;
                 Sleep();
+                // With speech, WakeUp follows when the sentence is finished.
+                if (listenNext && !config.SpeakReplies) ListenNext();
             }
+        }
+
+        /// <summary>Lets the user say "send it" without the wake word.</summary>
+        void ListenNext()
+        {
+            listenNext = false;
+            if (micOn && !busy) WakeUp();
         }
 
         async Task<string> Execute(Command c)
@@ -381,7 +402,7 @@ namespace HeyPC
 
         void Fail(string text)
         {
-            Write("Fehler", text, Theme.Error);
+            Write(L.T("Error", "Fehler"), text, Theme.Error);
             Say(text);
         }
 
@@ -404,21 +425,24 @@ namespace HeyPC
 
         void ShowHelp()
         {
-            Write("Hilfe", "öffne / schließe [App] · öffne Downloads · öffne YouTube · suche nach … · suche auf YouTube nach … · " +
-                "lauter / leiser / stumm · Lautstärke auf 50 Prozent · Pause / nächstes Lied · schreibe … · Screenshot · " +
-                "zeige den Desktop · sperre den PC · wie spät ist es · welcher Tag ist heute · PC herunterfahren / neu starten", Theme.Muted);
+            Write(L.T("Help", "Hilfe"), L.T("open / close [app] · open Downloads · open YouTube · search for … · search YouTube for … · ", "öffne / schließe [App] · öffne Downloads · öffne YouTube · suche nach … · suche auf YouTube nach … · ") +
+                L.T("louder / quieter / mute · volume to 50 percent · pause / next song · type … · screenshot · ", "lauter / leiser / stumm · Lautstärke auf 50 Prozent · Pause / nächstes Lied · schreibe … · Screenshot · ") +
+                L.T("show the desktop · lock the PC · what time is it · what day is it · shut down / restart the computer", "zeige den Desktop · sperre den PC · wie spät ist es · welcher Tag ist heute · PC herunterfahren / neu starten"), Theme.Muted);
         }
 
         void OpenSettings()
         {
             if (busy) return;
+            string culture = config.Culture;
             using (var f = new SettingsForm(config))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
             }
             try { config.Save(); }
-            catch (Exception e) { Write("Fehler", "Einstellungen nicht gespeichert: " + e.Message, Theme.Error); }
-            StartVoice();
+            catch (Exception e) { Write(L.T("Error", "Fehler"), L.T("Settings not saved: ", "Einstellungen nicht gespeichert: ") + e.Message, Theme.Error); }
+            if (config.Culture != culture)
+                Write("HeyPC", L.T("Restart HeyPC to change the language.", "Starte HeyPC neu, um die Sprache zu wechseln."), Theme.Accent);
+            else StartVoice();
         }
     }
 }

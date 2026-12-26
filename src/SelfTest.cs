@@ -9,7 +9,7 @@ using System.Text;
 namespace HeyPC
 {
     /// <summary>
-    /// HeyPC.exe --selftest [logfile] [logic|whisper|claude|computer|jarvis]
+    /// HeyPC.exe --selftest [logfile] [logic|whisper|claude|computer|jarvis|english]
     /// Lets the Windows voice speak commands into WAV files and runs those through the real
     /// recognizer. Uses neither microphone nor speakers, and executes nothing on the PC.
     /// </summary>
@@ -29,17 +29,21 @@ namespace HeyPC
                 });
                 var parser = new CommandParser(apps);
                 bool all = part == "all";
+                L.German = true;
                 if (all || part == "logic")
                 {
                     TestParser(parser);
                     TestWhisperText();
                     TestPlan();
                     TestClaude(apps);
+                    TestClaudeApp();
+                    TestExtension(apps);
                 }
                 if (all || part == "whisper") TestWhisper(apps, parser);
-                if (all || part == "claude") TestSpeech(new Config(), apps, parser, "Claude");
-                if (all || part == "computer") TestSpeech(new Config { WakeWord = "Computer", WakeVariants = "" }, apps, parser, "Computer");
-                if (all || part == "jarvis") TestSpeech(new Config { WakeWord = "Jarvis", WakeVariants = Config.SuggestVariants("Jarvis") }, apps, parser, "Jarvis");
+                if (all || part == "claude") TestSpeech(German("Claude"), apps, parser, "Claude");
+                if (all || part == "computer") TestSpeech(German("Computer"), apps, parser, "Computer");
+                if (all || part == "jarvis") TestSpeech(German("Jarvis"), apps, parser, "Jarvis");
+                if (all || part == "english") TestEnglish(apps, parser);
             }
             catch (Exception e)
             {
@@ -58,6 +62,96 @@ namespace HeyPC
             Out.AppendLine((ok ? "ok    " : "FAIL  ") + name + "  ->  " + actual + (ok ? "" : "   (expected " + expected + ")"));
         }
 
+        static Config German(string word)
+        {
+            return new Config { Culture = "de-DE", WakeWord = word, WakeVariants = Config.SuggestVariants(word, "de-DE") };
+        }
+
+        static void TestEnglish(AppIndex apps, CommandParser parser)
+        {
+            L.German = false;
+            try
+            {
+                Out.AppendLine("== English commands");
+                Action<string, string> t = (text, expected) =>
+                {
+                    Command c = parser.Parse(text);
+                    Check(text, expected, c == null ? "-" : c.ToString());
+                };
+                t("Please open Chrome.", "open_app: Google Chrome");
+                t("open the calculator", "open_app: Rechner");
+                t("open my documents folder", "open_folder: Documents");
+                t("open YouTube", "open_url: https://www.youtube.com");
+                t("quit Discord", "close_app: Discord");
+                t("set the volume to 40%", "volume_set: 40");
+                t("search for pizza recipes", "web_search: pizza recipes");
+                t("search YouTube for cats", "youtube_search: cats");
+                t("type Hello world", "type_text: Hello world");
+                t("What’s the time?", "tell_time");
+                t("send it", "send_to_claude");
+                t("tell me a joke", "-");
+
+                foreach (string word in new[] { "Claude", "Computer" })
+                {
+                    var config = new Config { Culture = "en-US", WakeWord = word, WakeVariants = Config.SuggestVariants(word, "en-US") };
+                    Out.AppendLine("== English speech, wake word \"" + word + "\"");
+                    using (var voice = new Voice(config, apps))
+                    {
+                        voice.Trace = line => Out.AppendLine("        . " + line);
+                        Action<string, string> s = (spoken, expected) =>
+                        {
+                            HeardEventArgs h = Listen(voice, spoken);
+                            Command c = h == null || h.WakeOnly ? null : parser.Parse(h.Text);
+                            Check("\"" + spoken + "\"", expected, h == null ? "ignored" : h.WakeOnly ? "wake" : c != null ? c.ToString() : "free");
+                        };
+                        s(word, "wake");
+                        s(word + ", open Chrome", "open_app: Google Chrome");
+                        s(word + ", turn it up", "volume_up");
+                        s(word + ", what time is it", "tell_time");
+                        s(word + ", set the volume to 30 percent", "volume_set: 30");
+                        s("Tonight we are going to the movies", "ignored");
+                        s("The cloud is full again", "ignored");
+                        s("I bought a new table yesterday", "ignored");
+                    }
+                }
+            }
+            finally { L.German = true; }
+        }
+
+        static void TestClaudeApp()
+        {
+            Out.AppendLine("== Claude app");
+            Check("link", "claude://claude.ai/new?q=Gr%C3%B6%C3%9Fe%20%26%20x%3D1%0A%0A(Gesprochen%20%C3%BCber%20HeyPC)", ClaudeApp.Link("Größe & x=1"));
+            Check("nothing to send", "Es gibt gerade nichts zum Absenden.", Error(() => new ClaudeApp().Send()));
+            Check("Claude cannot send by itself", "False", Command.Types.Contains(Command.SendToClaude).ToString());
+        }
+
+        static void TestExtension(AppIndex apps)
+        {
+            Out.AppendLine("== Extension for the Claude app");
+            var asked = new List<string>();
+            var server = new McpServer(apps, c => { asked.Add(c.ToString()); return c.Value == "\"yes\""; });
+            Func<string, string> call = args => server.Answer("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":" + args + "}");
+            Action<string, string, string> has = (name, part, answer) => Check(name, "True", (answer != null && answer.Contains(part)).ToString());
+
+            string init = server.Answer("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}");
+            has("start", "\"protocolVersion\":\"2025-06-18\"", init);
+            has("id is kept", "\"id\":0", init);
+            has("newer version", "\"protocolVersion\":\"2025-11-25\"", server.Answer("{\"id\":\"a\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2099-01-01\"}}"));
+            Check("notification gets no answer", "True", (server.Answer("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") == null).ToString());
+            has("tool list", "run_powershell", server.Answer("{\"id\":1,\"method\":\"tools/list\"}"));
+            has("unknown method", "-32601", server.Answer("{\"id\":1,\"method\":\"resources/list\"}"));
+            has("broken line", "-32700", server.Answer("{oops"));
+            has("app list", "Spotify", call("{\"name\":\"list_apps\",\"arguments\":{}}"));
+            has("unknown app", "\"isError\":true", call("{\"name\":\"open_app\",\"arguments\":{\"name\":\"Nope\"}}"));
+            has("missing argument", "Missing argument", call("{\"name\":\"open_app\"}"));
+            has("no files as website", "\"isError\":true", call("{\"name\":\"open_website\",\"arguments\":{\"url\":\"file:///C:/x\"}}"));
+            has("script declined", "declined", call("{\"name\":\"run_powershell\",\"arguments\":{\"script\":\"\\\"no\\\"\"}}"));
+            has("script approved", "\"text\":\"yes\"", call("{\"name\":\"run_powershell\",\"arguments\":{\"script\":\"\\\"yes\\\"\"}}"));
+            has("shutdown asks first", "declined", call("{\"name\":\"power\",\"arguments\":{\"action\":\"shutdown\"}}"));
+            Check("asked three times", "3", asked.Count.ToString());
+        }
+
         static void TestParser(CommandParser parser)
         {
             Out.AppendLine("== Parser");
@@ -71,6 +165,8 @@ namespace HeyPC
             t("mach Spotify auf", "open_app: Spotify");
             t("öffne Paint", "open_app: Paint");
             t("öffne den Ordner Downloads", "open_folder: Downloads");
+            t("öffne meine Bilder", "open_folder: Pictures");
+            t("absenden", "send_to_claude");
             t("öffne YouTube", "open_url: https://www.youtube.com");
             t("öffne Quatschprogramm", "-");
             t("schließe Discord", "close_app: Discord");
@@ -92,7 +188,7 @@ namespace HeyPC
         static void TestWhisperText()
         {
             Out.AppendLine("== Whisper text");
-            var wake = new Config().AllWakeWords();
+            var wake = German("Claude").AllWakeWords();
             Check("known spelling", "öffne Discord.", Whisper.CutWakeWord("Claude, öffne Discord.", wake, "öffne die Scott"));
             Check("unknown spelling", "öffne Discord.", Whisper.CutWakeWord("Klug öffne Discord.", wake, "öffne die Scott"));
             Check("wake word missing", "Öffne Discord.", Whisper.CutWakeWord("Öffne Discord.", wake, "öffne die Scott"));
@@ -109,7 +205,7 @@ namespace HeyPC
         /// <summary>The way of a free sentence: Windows finds the wake word, Whisper understands the rest.</summary>
         static void TestWhisper(AppIndex apps, CommandParser parser)
         {
-            var config = new Config();
+            var config = German("Claude");
             Whisper whisper = Whisper.Find(config);
             Out.AppendLine("== Whisper" + (whisper == null ? " is not set up, skipped" : ""));
             if (whisper == null) return;
@@ -214,8 +310,9 @@ namespace HeyPC
                 }) { IsBackground = true };
                 worker.Start();
 
-                var config = new Config();
+                var config = German("Claude");
                 config.SetApiKey("test-key");
+                config.UseApi = true;
                 var brain = new Brain(config, apps) { Url = url };
 
                 Plan p = brain.Ask("größte Datei in Downloads", new List<string> { "größte Partei" });
@@ -310,10 +407,10 @@ namespace HeyPC
             {
                 using (var synth = new SpeechSynthesizer())
                 {
-                    var german = synth.GetInstalledVoices().FirstOrDefault(v => v.VoiceInfo.Culture.Name == "de-DE");
+                    var german = synth.GetInstalledVoices().FirstOrDefault(v => v.VoiceInfo.Culture.Name == (L.German ? "de-DE" : "en-US"));
                     if (german != null) synth.SelectVoice(german.VoiceInfo.Name);
                     synth.SetOutputToWaveFile(wav, new SpeechAudioFormatInfo(16000, AudioBitsPerSample.Sixteen, AudioChannel.Mono));
-                    var prompt = new PromptBuilder(new System.Globalization.CultureInfo("de-DE"));
+                    var prompt = new PromptBuilder(new System.Globalization.CultureInfo(L.German ? "de-DE" : "en-US"));
                     prompt.AppendBreak(TimeSpan.FromMilliseconds(400));
                     prompt.AppendText(text);
                     prompt.AppendBreak(TimeSpan.FromMilliseconds(1200));
