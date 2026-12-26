@@ -66,6 +66,9 @@ namespace HeyPC
             engine.MaxAlternates = 5;
             // Windows drops phrases below 20 percent before we see them. Interpret has finer limits.
             engine.UpdateRecognizerSetting("CFGConfidenceRejectionThreshold", 5);
+            // Windows would keep adapting its speech model to everything the microphone picks up, such as
+            // videos or other people. We listen all day, and recognition got worse after about 15 minutes.
+            engine.UpdateRecognizerSetting("AdaptationOn", 0);
             engine.EndSilenceTimeout = TimeSpan.FromMilliseconds(500);
             engine.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(900);
 

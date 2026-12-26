@@ -102,7 +102,7 @@ build.cmd
 HeyPC.exe --selftest selftest.log
 ```
 
-The self test lets the Windows voices speak commands into audio files and sends them through the real recognizer. It uses neither microphone nor speakers and controls nothing on the PC. To run one part, add its name: `logic`, `whisper`, `claude`, `computer`, `jarvis` or `english`. The speech tests need both language packs.
+The self test lets the Windows voices speak commands into audio files and sends them through the real recognizer. It uses neither microphone nor speakers and controls nothing on the PC. To run one part, add its name: `logic`, `whisper`, `claude`, `computer`, `jarvis` or `english`. The speech tests need both language packs. They use your Windows speech profile, so they can fail if Windows has adapted it to a voice.
 
 | File | Purpose |
 |---|---|
