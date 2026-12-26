@@ -51,7 +51,7 @@ Reagiert HeyPC zu selten, senk die Mindest-Sicherheit. Reagiert es ungewollt, er
 ## Sicherheit und Datenschutz
 
 - **Aktivierungswort und Befehle werden auf deinem PC erkannt.** Es wird kein Ton gespeichert oder verschickt.
-- **Mit API-Key** geht der erkannte Text eines freien Befehls an die Claude-API, dazu die letzten Anfragen der Sitzung und die Namen deiner installierten Apps. Ohne Key wird nichts gesendet.
+- **Mit API-Key** geht der erkannte Text eines freien Befehls an die Claude-API, dazu die letzten Anfragen der Sitzung und die Namen deiner installierten Apps. Führst du ein vorgeschlagenes Skript aus, geht auch dessen Ausgabe an Claude, damit du eine gesprochene Antwort bekommst. Ohne Key wird nichts gesendet.
 - **PowerShell-Befehle von Claude laufen nie von allein.** Du siehst das ganze Skript und musst auf „Ausführen“ klicken. Dasselbe gilt für Herunterfahren und Neustarten. Per Stimme lässt sich das nicht bestätigen, weil auch ein Video „ja“ sagen könnte.
 - **Alle anderen Aktionen laufen sofort**, auch wenn jemand anderes im Raum sie sagt.
 - Der API-Key liegt verschlüsselt (Windows DPAPI) in `config.json` neben der App und wird nicht mit ins Repo übernommen.

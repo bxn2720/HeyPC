@@ -14,12 +14,37 @@ namespace HeyPC
     /// <summary>Runs commands on the PC. Confirmation happens before, in MainForm.</summary>
     public class Executor
     {
+        /// <summary>What a script without any output returns.</summary>
+        public const string Done = "Fertig.";
+
         const int PowerShellTimeoutMs = 60000;
 
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
         [DllImport("user32.dll")] static extern bool LockWorkStation();
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
+
+        // The Windows INPUT struct, keyboard part only. MOUSEINPUT is the largest member and
+        // sets the size, which the two padding fields make up for.
+        [StructLayout(LayoutKind.Sequential)]
+        struct Input
+        {
+            public uint Type;
+            public KeyboardInput Key;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct KeyboardInput
+        {
+            public ushort VirtualKey;
+            public ushort Scan;
+            public uint Flags;
+            public uint Time;
+            public IntPtr Extra;
+            public uint Padding1, Padding2;
+        }
 
         const byte VolumeMute = 0xAD, VolumeDown = 0xAE, VolumeUp = 0xAF, MediaNext = 0xB0, MediaPrev = 0xB1, MediaPlay = 0xB3;
 
@@ -158,15 +183,21 @@ namespace HeyPC
             if (pid == Process.GetCurrentProcess().Id)
                 throw new UserError("Klick zuerst in das Fenster, in das ich schreiben soll.");
 
-            var keys = new StringBuilder();
-            foreach (char ch in text)
+            // Sent as Unicode, so it does not depend on the keyboard layout.
+            var inputs = new Input[text.Length * 2];
+            for (int i = 0; i < text.Length; i++)
             {
                 // No line breaks: in a chat or a terminal, Enter would send the text.
-                if (char.IsControl(ch)) keys.Append(' ');
-                else if ("+^%~(){}[]".IndexOf(ch) >= 0) keys.Append('{').Append(ch).Append('}');
-                else keys.Append(ch);
+                ushort ch = char.IsControl(text[i]) ? (ushort)' ' : text[i];
+                for (int up = 0; up < 2; up++)
+                {
+                    inputs[i * 2 + up].Type = 1;
+                    inputs[i * 2 + up].Key.Scan = ch;
+                    inputs[i * 2 + up].Key.Flags = up == 0 ? 4u : 6u;
+                }
             }
-            SendKeys.SendWait(keys.ToString());
+            if (SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(Input))) != inputs.Length)
+                throw new UserError("In dieses Fenster darf ich nicht schreiben.");
             return "Geschrieben.";
         }
 
@@ -212,7 +243,7 @@ namespace HeyPC
                 string text = output.IsCompleted ? output.Result.Trim() : "";
                 if (p.ExitCode != 0)
                     throw new UserError("Der Befehl ist fehlgeschlagen. " + (error.IsCompleted ? Shorten(error.Result.Trim(), 600) : ""));
-                return text.Length == 0 ? "Fertig." : Shorten(text, 1500);
+                return text.Length == 0 ? Done : Shorten(text, 1500);
             }
         }
 

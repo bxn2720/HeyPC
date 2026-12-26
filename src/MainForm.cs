@@ -302,11 +302,14 @@ namespace HeyPC
                     Plan plan = await Task.Run(() => brain.Ask(text, alternatives));
                     // Say what Claude plans first, then do it.
                     if (plan.Reply.Length > 0) Answer(plan.Reply);
+                    string output = "";
                     foreach (Command c in plan.Commands)
                     {
                         string result = await Execute(c);
                         if (result.Length > 0) Write("PC", result, Theme.Muted);
+                        if (c.Type == "powershell" && result != Executor.Done) output += result + "\n";
                     }
+                    if (output.Length > 0) Answer(await Task.Run(() => brain.Explain(output)));
                 }
             }
             catch (OperationCanceledException) { Answer("Okay, abgebrochen."); }

@@ -41,6 +41,13 @@ namespace HeyPC
                 Font = c.Type == "powershell" ? new Font("Consolas", 10f) : Font
             });
 
+            if (c.Type == "powershell")
+            {
+                layout.RowCount = 4;
+                layout.RowStyles.Insert(2, new RowStyle(SizeType.AutoSize));
+                layout.Controls.Add(new Label { Text = "Die Ausgabe geht an Claude, damit du eine Antwort bekommst.", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 10, 0, 0) });
+            }
+
             var run = Theme.Button("Ausführen");
             var cancel = Theme.Button("Abbrechen");
             run.DialogResult = DialogResult.Yes;

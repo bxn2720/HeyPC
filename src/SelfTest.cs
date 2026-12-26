@@ -30,6 +30,7 @@ namespace HeyPC
                 var parser = new CommandParser(apps);
                 TestParser(parser);
                 TestPlan();
+                TestClaude(apps);
                 TestSpeech(new Config(), apps, parser, "Claude");
                 TestSpeech(new Config { WakeWord = "Computer", WakeVariants = "" }, apps, parser, "Computer");
                 TestSpeech(new Config { WakeWord = "Jarvis", WakeVariants = Config.SuggestVariants("Jarvis") }, apps, parser, "Jarvis");
@@ -91,6 +92,82 @@ namespace HeyPC
             string error = "none";
             try { Brain.ReadPlan("kein json"); } catch (UserError) { error = "UserError"; }
             Check("broken answer", "UserError", error);
+        }
+
+        /// <summary>Checks requests and answers against a small local server instead of the real API.</summary>
+        static void TestClaude(AppIndex apps)
+        {
+            Out.AppendLine("== Claude, local test server");
+            var requests = new List<string>();
+            var answers = new Queue<string>(new[]
+            {
+                Reply("end_turn", "{\"reply\":\"Ich schaue nach.\",\"actions\":[{\"type\":\"powershell\",\"value\":\"Get-Date\"}]}"),
+                Reply("end_turn", "{\"reply\":\"Die größte Datei ist film.mp4.\",\"actions\":[{\"type\":\"open_url\",\"value\":\"https://example.com\"}]}"),
+                Reply("end_turn", "{\"reply\":\"Gern.\",\"actions\":[]}"),
+                Reply("refusal", ""),
+                Reply("max_tokens", "{\"reply\":\"abgeschn")
+            });
+            using (var server = new System.Net.HttpListener())
+            {
+                string url = "http://localhost:" + FreePort() + "/";
+                server.Prefixes.Add(url);
+                server.Start();
+                var worker = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        while (true)
+                        {
+                            var ctx = server.GetContext();
+                            using (var r = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                                requests.Add(ctx.Request.Headers["x-api-key"] + "|" + ctx.Request.Headers["anthropic-version"] + "|" + r.ReadToEnd());
+                            byte[] body = Encoding.UTF8.GetBytes(answers.Dequeue());
+                            ctx.Response.OutputStream.Write(body, 0, body.Length);
+                            ctx.Response.Close();
+                        }
+                    }
+                    catch (Exception) { /* server closed */ }
+                }) { IsBackground = true };
+                worker.Start();
+
+                var config = new Config();
+                config.SetApiKey("test-key");
+                var brain = new Brain(config, apps) { Url = url };
+
+                Plan p = brain.Ask("größte Datei in Downloads", new List<string> { "größte Partei" });
+                Check("question becomes a script", "Ich schaue nach.|powershell: Get-Date", p.Reply + "|" + string.Join("|", p.Commands));
+                Check("output becomes an answer", "Die größte Datei ist film.mp4.", brain.Explain("film.mp4 GEHEIM"));
+                brain.Ask("danke", null);
+                Check("key and version are sent", "True", requests[0].StartsWith("test-key|2026-10-21|").ToString());
+                Check("alternatives are sent", "True", requests[0].Contains("Partei").ToString());
+                Check("output is sent for the answer", "True", requests[1].Contains("GEHEIM").ToString());
+                Check("output is not sent again", "False", requests[2].Contains("GEHEIM").ToString());
+                Check("earlier turns are kept", "True", requests[2].Contains("Ich schaue nach").ToString());
+                Check("refusal", "Dabei kann ich nicht helfen.", Error(() => brain.Ask("x", null)));
+                Check("cut off answer", "True", Error(() => brain.Ask("x", null)).StartsWith("Ich habe keine vollständige").ToString());
+                server.Stop();
+                Check("no connection", "True", Error(() => brain.Ask("x", null)).StartsWith("Ich erreiche Claude").ToString());
+            }
+        }
+
+        static string Reply(string stop, string text)
+        {
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            return "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"\"},{\"type\":\"text\",\"text\":" + json.Serialize(text) + "}],\"stop_reason\":\"" + stop + "\"}";
+        }
+
+        static string Error(Action a)
+        {
+            try { a(); return "none"; }
+            catch (UserError e) { return e.Message; }
+        }
+
+        static int FreePort()
+        {
+            var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            l.Start();
+            try { return ((System.Net.IPEndPoint)l.LocalEndpoint).Port; }
+            finally { l.Stop(); }
         }
 
         static void TestSpeech(Config config, AppIndex apps, CommandParser parser, string say)
