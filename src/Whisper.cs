@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace HeyPC
+{
+    /// <summary>
+    /// Optional, more accurate recognition for free speech with whisper.cpp, also offline.
+    /// Used when setup-whisper.cmd has put the program and a model into the folder "whisper".
+    /// </summary>
+    public class Whisper
+    {
+        const int TimeoutMs = 30000;
+        // Whisper always looks at 30 seconds. Half of that is much faster and enough for short clips.
+        const int HalfContext = 768;
+        const double HalfContextSeconds = 14;
+
+        readonly string exe, model, language, prompt;
+
+        Whisper(string exe, string model, Config config)
+        {
+            this.exe = exe;
+            this.model = model;
+            language = config.Culture.Split('-')[0];
+            // Words Whisper should expect. It also makes it spell the wake word the way we do.
+            string wake = config.WakeWord.Replace("\"", "").Replace("\\", "");
+            prompt = wake + ", öffne YouTube. " + wake + ", suche nach Minecraft. Discord, Spotify, Steam, Chrome, GitHub, PowerShell.";
+        }
+
+        /// <summary>Returns null when Whisper is not set up.</summary>
+        public static Whisper Find(Config config)
+        {
+            string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "whisper");
+            string exe = Path.Combine(dir, "whisper-cli.exe");
+            if (!File.Exists(exe)) return null;
+            string model = Directory.GetFiles(dir, "ggml-*.bin").OrderBy(f => f).FirstOrDefault();
+            return model == null ? null : new Whisper(exe, model, config);
+        }
+
+        /// <summary>Known commands run at once. Whisper is for what Windows is bad at: free speech.</summary>
+        public static bool ShouldHear(HeardEventArgs heard, CommandParser parser)
+        {
+            if (heard.Audio == null) return false;
+            Command known = parser.Parse(heard.Text);
+            return known == null || known.HasFreeText;
+        }
+
+        /// <summary>
+        /// The command without the wake word, "" when there was no speech, or null when
+        /// it was not a command after all.
+        /// </summary>
+        public string Understand(HeardEventArgs heard, IList<string> wakeWords)
+        {
+            string text = Transcribe(heard.Audio, heard.Seconds), rest;
+            if (heard.CheckWakeWord) return Voice.StripWakeWord(wakeWords, text, out rest) ? rest : null;
+            if (heard.AudioHasWakeWord) text = CutWakeWord(text, wakeWords, heard.UnclearGuess ?? heard.Text);
+            return heard.UnclearGuess != null && !Resembles(text, heard.UnclearGuess) ? null : text;
+        }
+
+        /// <summary>Compares pairs of letters, so "öffne Jodjubel" still counts as "öffne YouTube".</summary>
+        public static bool Resembles(string a, string b)
+        {
+            List<string> x = LetterPairs(a), y = LetterPairs(b);
+            if (x.Count == 0 || y.Count == 0) return false;
+            int total = x.Count + y.Count, same = 0;
+            foreach (string pair in x) if (y.Remove(pair)) same++;
+            return 2.0 * same / total >= 0.35;
+        }
+
+        static List<string> LetterPairs(string s)
+        {
+            var pairs = new List<string>();
+            foreach (Match m in Regex.Matches((s ?? "").ToLowerInvariant(), @"\w+"))
+                for (int i = 0; i + 1 < m.Value.Length; i++) pairs.Add(m.Value.Substring(i, 2));
+            return pairs;
+        }
+
+        /// <summary>Returns the spoken text, or "" when there was no speech.</summary>
+        public string Transcribe(byte[] wav, double seconds)
+        {
+            string file = Path.Combine(Path.GetTempPath(), "heypc-" + Guid.NewGuid().ToString("N") + ".wav");
+            try
+            {
+                File.WriteAllBytes(file, wav);
+                int threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount / 2));
+                string args = "-m \"" + model + "\" -f \"" + file + "\" -l " + language + " -t " + threads + " -nt -np -sns" +
+                    (seconds < HalfContextSeconds ? " -ac " + HalfContext : "") + " --prompt \"" + prompt + "\"";
+                var info = new ProcessStartInfo(exe, args)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8
+                };
+                using (var p = Process.Start(info))
+                {
+                    Task<string> output = p.StandardOutput.ReadToEndAsync();
+                    p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(TimeoutMs))
+                    {
+                        try { p.Kill(); } catch (Exception) { }
+                        throw new TimeoutException("Whisper antwortet nicht.");
+                    }
+                    if (p.ExitCode != 0) throw new InvalidOperationException("Whisper ist fehlgeschlagen (" + p.ExitCode + ").");
+                    return Clean(output.Result);
+                }
+            }
+            finally
+            {
+                // The recording exists only while Whisper reads it.
+                try { File.Delete(file); } catch (IOException) { }
+            }
+        }
+
+        /// <summary>Removes sound notes like [Musik] and what Whisper tends to invent when nobody speaks.</summary>
+        public static string Clean(string text)
+        {
+            text = Regex.Replace(text ?? "", @"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪", " ");
+            text = Regex.Replace(text, @"\s+", " ").Trim();
+            if (Regex.IsMatch(text, @"^(Untertitel|Vielen Dank(?: fürs Zuschauen)?[.!]*$|Copyright)", RegexOptions.IgnoreCase)) return "";
+            return text.Any(char.IsLetterOrDigit) ? text : "";
+        }
+
+        /// <summary>
+        /// Cuts the wake word off. Whisper may spell it differently ("Cloud", "Klug"), so the text
+        /// Windows heard after the wake word helps to decide whether the first word belongs to it.
+        /// </summary>
+        public static string CutWakeWord(string text, IList<string> wakeWords, string heardByWindows)
+        {
+            string rest;
+            if (Voice.StripWakeWord(wakeWords, text, out rest)) return rest;
+
+            string[] words = text.Split(' ');
+            int count = wakeWords[0].Split(' ').Length;
+            if (words.Length <= count) return text;
+            string firstCommandWord = FirstWord(heardByWindows);
+            if (firstCommandWord.Length > 0 && FirstWord(words[0]) == firstCommandWord) return text;
+            return string.Join(" ", words.Skip(count));
+        }
+
+        static string FirstWord(string s)
+        {
+            Match m = Regex.Match(s ?? "", @"\w+");
+            return m.Success ? m.Value.ToLowerInvariant() : "";
+        }
+    }
+}

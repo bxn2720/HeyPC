@@ -79,7 +79,8 @@ namespace HeyPC
         readonly NotifyIcon tray = new NotifyIcon();
 
         Voice voice;
-        bool micOn = true, busy, quitting;
+        Whisper whisper;
+        bool micOn = true, busy, checking, quitting;
         DateTime ignoreUntil = DateTime.MinValue;
 
         public MainForm()
@@ -101,6 +102,8 @@ namespace HeyPC
                     ? "Freie Befehle über Claude sind an."
                     : "Für freie Befehle trag in den Einstellungen einen Claude-API-Key ein. Die eingebauten Befehle gehen auch ohne."), Theme.Muted);
                 StartVoice();
+                Write("HeyPC", whisper != null ? "Genaue Erkennung für freie Sätze (Whisper) ist an."
+                    : "Für bessere Erkennung freier Sätze starte einmal setup-whisper.cmd.", Theme.Muted);
             };
         }
 
@@ -212,11 +215,12 @@ namespace HeyPC
         void StartVoice()
         {
             if (voice != null) { voice.Dispose(); voice = null; }
+            whisper = Whisper.Find(config);
             if (micOn)
             {
                 try
                 {
-                    voice = new Voice(config, apps);
+                    voice = new Voice(config, apps) { ForWhisper = whisper != null };
                     voice.Heard += OnHeard;
                     voice.Level += (s, level) => { orb.Level = level; };
                     voice.ListenToMicrophone();
@@ -246,7 +250,48 @@ namespace HeyPC
                 WakeUp();
                 return;
             }
-            Obey(e.Text, e.Alternatives);
+            if (e.CheckWakeWord || e.UnclearGuess != null) CheckFirst(e);
+            else if (Whisper.ShouldHear(e, parser)) ListenAgain(e);
+            else Obey(e.Text, e.Alternatives);
+        }
+
+        /// <summary>Probably not meant for us, so this runs unnoticed and blocks nothing.</summary>
+        async void CheckFirst(HeardEventArgs e)
+        {
+            if (checking) return;
+            checking = true;
+            string text = null;
+            try { text = await Task.Run(() => whisper.Understand(e, config.AllWakeWords())); }
+            catch (Exception) { /* then it does not count */ }
+            checking = false;
+            if (!string.IsNullOrEmpty(text) && !busy && micOn) Obey(text, e.Alternatives);
+        }
+
+        /// <summary>Lets Whisper listen to the same recording. Falls back to what Windows understood.</summary>
+        async void ListenAgain(HeardEventArgs e)
+        {
+            busy = true;
+            awakeTimer.Stop();
+            SetStatus("Einen Moment …", "Ich höre genauer hin.", Theme.Busy);
+            string text = e.Text;
+            var alternatives = new List<string>(e.Alternatives);
+            try
+            {
+                string better = await Task.Run(() => whisper.Understand(e, config.AllWakeWords()));
+                if (better.Length > 0)
+                {
+                    if (e.Text.Length > 0) alternatives.Insert(0, e.Text);
+                    text = better;
+                }
+            }
+            catch (Exception ex) { Write("Fehler", ex.Message, Theme.Error); }
+
+            if (text.Length > 0) Obey(text, alternatives);
+            else
+            {
+                busy = false;
+                Sleep();
+            }
         }
 
         void WakeUp()

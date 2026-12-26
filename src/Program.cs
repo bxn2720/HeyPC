@@ -15,7 +15,7 @@ namespace HeyPC
         static int Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "--selftest")
-                return SelfTest.Run(args.Length > 1 ? args[1] : "selftest.log");
+                return SelfTest.Run(args.Length > 1 ? args[1] : "selftest.log", args.Length > 2 ? args[2] : "all");
 
             bool first;
             using (new Mutex(true, "HeyPC.SingleInstance", out first))

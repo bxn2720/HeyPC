@@ -9,7 +9,7 @@ using System.Text;
 namespace HeyPC
 {
     /// <summary>
-    /// HeyPC.exe --selftest [logfile]
+    /// HeyPC.exe --selftest [logfile] [logic|whisper|claude|computer|jarvis]
     /// Lets the Windows voice speak commands into WAV files and runs those through the real
     /// recognizer. Uses neither microphone nor speakers, and executes nothing on the PC.
     /// </summary>
@@ -18,7 +18,7 @@ namespace HeyPC
         static readonly StringBuilder Out = new StringBuilder();
         static int failed;
 
-        public static int Run(string logFile)
+        public static int Run(string logFile, string part)
         {
             try
             {
@@ -28,12 +28,18 @@ namespace HeyPC
                     { "Discord", "e" }, { "Paint", "f" }, { "Paint 3D", "g" }
                 });
                 var parser = new CommandParser(apps);
-                TestParser(parser);
-                TestPlan();
-                TestClaude(apps);
-                TestSpeech(new Config(), apps, parser, "Claude");
-                TestSpeech(new Config { WakeWord = "Computer", WakeVariants = "" }, apps, parser, "Computer");
-                TestSpeech(new Config { WakeWord = "Jarvis", WakeVariants = Config.SuggestVariants("Jarvis") }, apps, parser, "Jarvis");
+                bool all = part == "all";
+                if (all || part == "logic")
+                {
+                    TestParser(parser);
+                    TestWhisperText();
+                    TestPlan();
+                    TestClaude(apps);
+                }
+                if (all || part == "whisper") TestWhisper(apps, parser);
+                if (all || part == "claude") TestSpeech(new Config(), apps, parser, "Claude");
+                if (all || part == "computer") TestSpeech(new Config { WakeWord = "Computer", WakeVariants = "" }, apps, parser, "Computer");
+                if (all || part == "jarvis") TestSpeech(new Config { WakeWord = "Jarvis", WakeVariants = Config.SuggestVariants("Jarvis") }, apps, parser, "Jarvis");
             }
             catch (Exception e)
             {
@@ -81,6 +87,84 @@ namespace HeyPC
             t("wie spät ist es?", "tell_time");
             t("erzähl mir einen Witz", "-");
             t("", "-");
+        }
+
+        static void TestWhisperText()
+        {
+            Out.AppendLine("== Whisper text");
+            var wake = new Config().AllWakeWords();
+            Check("known spelling", "öffne Discord.", Whisper.CutWakeWord("Claude, öffne Discord.", wake, "öffne die Scott"));
+            Check("unknown spelling", "öffne Discord.", Whisper.CutWakeWord("Klug öffne Discord.", wake, "öffne die Scott"));
+            Check("wake word missing", "Öffne Discord.", Whisper.CutWakeWord("Öffne Discord.", wake, "öffne die Scott"));
+            Check("two words", "wie spät ist es?", Whisper.CutWakeWord("Hey Cloud, wie spät ist es?", new[] { "Hey Claude" }, "wie spät ist"));
+            Check("sound note", "", Whisper.Clean(" [Musik] "));
+            Check("invented subtitle", "", Whisper.Clean(" Untertitel der Amara.org-Community"));
+            Check("two recognizers agree", "True", Whisper.Resembles("Öffne YouTube.", "öffne Jodjubel").ToString());
+            Check("agree, badly heard", "True", Whisper.Resembles("öffne Discord und danach Spotify", "Öffne die Scott und danach Swardt die frei").ToString());
+            Check("invented by Whisper", "False", Whisper.Resembles("Und jetzt kommt das Video.", "hm der").ToString());
+            Check("invented, nothing heard", "False", Whisper.Resembles("Und jetzt geht's los.", "").ToString());
+            Check("real sentence", "Vielen Dank für die Blumen", Whisper.Clean(" Vielen Dank für die Blumen"));
+        }
+
+        /// <summary>The way of a free sentence: Windows finds the wake word, Whisper understands the rest.</summary>
+        static void TestWhisper(AppIndex apps, CommandParser parser)
+        {
+            var config = new Config();
+            Whisper whisper = Whisper.Find(config);
+            Out.AppendLine("== Whisper" + (whisper == null ? " is not set up, skipped" : ""));
+            if (whisper == null) return;
+            using (var voice = new Voice(config, apps) { ForWhisper = true })
+            {
+                voice.Trace = line => Out.AppendLine("        . " + line);
+                Action<string, string> t = (spoken, expected) =>
+                {
+                    HeardEventArgs h = Listen(voice, spoken);
+                    if (h == null || h.Audio == null) { Check("\"" + spoken + "\"", expected, h == null ? "ignored" : "no audio"); return; }
+                    if (!Whisper.ShouldHear(h, parser)) { Check("\"" + spoken + "\" (at once)", expected, parser.Parse(h.Text).ToString()); return; }
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    string text = whisper.Understand(h, config.AllWakeWords());
+                    Out.AppendLine("      Windows \"" + h.Text + "\", Whisper \"" + text + "\", " + watch.ElapsedMilliseconds + " ms" + (h.CheckWakeWord ? ", wake word checked" : ""));
+                    if (text == null) { Check("\"" + spoken + "\"", expected, "ignored"); return; }
+                    Command c = parser.Parse(text);
+                    string got = c != null ? c.ToString() : text.TrimEnd('.', '?', '!');
+                    // Upper and lower case after "schreibe" is a matter of taste.
+                    Check("\"" + spoken + "\"", expected, got.Equals(expected, StringComparison.CurrentCultureIgnoreCase) ? expected : got);
+                };
+                t("Claude, suche auf YouTube nach Minecraft Tutorial", "youtube_search: Minecraft Tutorial");
+                t("Claude, schreibe Hallo Mama, ich komme heute später nach Hause", "type_text: Hallo Mama, ich komme heute später nach Hause");
+                t("Claude, wie viel Speicherplatz habe ich noch auf der Festplatte", "wie viel Speicherplatz habe ich noch auf der Festplatte");
+                t("Claude, öffne Discord und danach Spotify", "öffne Discord und danach Spotify");
+                t("Klar, das machen wir morgen zusammen", "ignored");
+                t("Die Cloud ist schon wieder voll mit Fotos", "ignored");
+                t("Klaus kommt heute später nach Hause", "ignored");
+                t("Klug ist das aber nicht, was du da machst", "ignored");
+                t("Klo putzen muss ich heute auch noch", "ignored");
+                voice.Awake = true;
+                t("erstelle auf dem Desktop einen Ordner mit dem Namen Urlaubsfotos", "Erstelle auf dem Desktop einen Ordner mit dem Namen Urlaubsfotos");
+                t("suche nach Pizza in Hamburg", "web_search: Pizza in Hamburg");
+                t("öffne YouTube", "open_url: https://www.youtube.com");
+                foreach (int loudness in new[] { 0, 300, 3000 })
+                {
+                    HeardEventArgs h = voice.RecognizeStream(Noise(loudness));
+                    Check("noise " + loudness, "ignored", h == null ? "ignored" : whisper.Understand(h, config.AllWakeWords()) ?? "ignored");
+                }
+            }
+        }
+
+        static Stream Noise(int loudness)
+        {
+            var random = new Random(1);
+            var s = new MemoryStream();
+            var w = new BinaryWriter(s);
+            const int samples = 16000 * 3;
+            w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(36 + samples * 2);
+            w.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); w.Write(16); w.Write((short)1); w.Write((short)1);
+            w.Write(16000); w.Write(32000); w.Write((short)2); w.Write((short)16);
+            w.Write(Encoding.ASCII.GetBytes("data")); w.Write(samples * 2);
+            for (int i = 0; i < samples; i++)
+                w.Write((short)(i > 8000 && i < 36000 ? random.Next(-loudness, loudness + 1) : 0));
+            s.Position = 0;
+            return s;
         }
 
         static void TestPlan()

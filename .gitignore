@@ -2,3 +2,4 @@ HeyPC.exe
 config.json
 *.log
 *.pdb
+whisper/

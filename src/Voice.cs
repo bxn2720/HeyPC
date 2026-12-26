@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Speech.Recognition;
 
@@ -14,6 +15,18 @@ namespace HeyPC
         /// <summary>Other things the recognizer thought it might have been.</summary>
         public List<string> Alternatives = new List<string>();
         public double Confidence;
+        /// <summary>The phrase as a WAV file, for Whisper. Null when Whisper is not used.</summary>
+        public byte[] Audio;
+        public double Seconds;
+        /// <summary>The recording starts with the wake word.</summary>
+        public bool AudioHasWakeWord;
+        /// <summary>Windows is not sure about the wake word: only counts if Whisper hears it too.</summary>
+        public bool CheckWakeWord;
+        /// <summary>
+        /// Windows could not make it out, this is its best guess and Text is empty. Whisper invents
+        /// sentences when nobody speaks, so its text only counts if it resembles this guess.
+        /// </summary>
+        public string UnclearGuess;
     }
 
     /// <summary>
@@ -30,7 +43,14 @@ namespace HeyPC
         // How strongly free speech competes with our own phrases.
         const float AsleepWeight = 0.5f, AwakeWeight = 0.1f;
         readonly Grammar background;
+        const double MinSeconds = 0.6;
         bool awake;
+
+        /// <summary>
+        /// Whisper is there: attach the recording, and after the wake word also report
+        /// phrases that Windows itself could not make out (with an empty text).
+        /// </summary>
+        public bool ForWhisper;
 
         public event EventHandler<HeardEventArgs> Heard;
         /// <summary>Raw recognizer results, for the self test log.</summary>
@@ -66,6 +86,11 @@ namespace HeyPC
             Load("wake+free", new Grammar(wakeFree), false);
 
             engine.SpeechRecognized += OnRecognized;
+            engine.SpeechRecognitionRejected += (s, e) =>
+            {
+                var heard = Unclear(e.Result);
+                if (heard != null && Heard != null) Heard(this, heard);
+            };
             engine.AudioLevelUpdated += (s, e) => { if (Level != null) Level(this, e.AudioLevel); };
         }
 
@@ -141,7 +166,12 @@ namespace HeyPC
         /// <summary>For the self test: runs one WAV file through the same logic.</summary>
         public HeardEventArgs RecognizeFile(string wavPath)
         {
-            engine.SetInputToWaveFile(wavPath);
+            using (var file = File.OpenRead(wavPath)) return RecognizeStream(file);
+        }
+
+        public HeardEventArgs RecognizeStream(Stream wav)
+        {
+            engine.SetInputToWaveStream(wav);
             RecognitionResult result;
             HeardEventArgs heard = null;
             // One file can hold more than one phrase, so read it to the end.
@@ -172,15 +202,17 @@ namespace HeyPC
                     Trace(string.Format("{0,-13} {1:0.00} (first word {2:0.00})  {3}", a.Grammar == null ? "" : a.Grammar.Name, a.Confidence, a.Words.Count > 0 ? a.Words[0].Confidence : 0, a.Text));
             string rest;
             bool hasWake = StripWakeWord(r.Text, out rest);
+            bool check = false;
 
             if (name == "background")
             {
-                if (!awake || r.Text.Length < 3 || r.Confidence < minConfidence * 0.45) return null;
+                if (!awake) return null;
+                if (r.Text.Length < 3 || r.Confidence < minConfidence * 0.45) return Unclear(r);
                 if (!hasWake) rest = r.Text;
             }
             else if (name == "command")
             {
-                if (r.Confidence < minConfidence * 0.45) return null;
+                if (r.Confidence < minConfidence * 0.45) return Unclear(r);
                 rest = r.Text;
             }
             else
@@ -192,15 +224,23 @@ namespace HeyPC
                 double needed = name == "wake" ? minConfidence * 0.65
                     : name == "wake+free" ? minConfidence * 0.6
                     : minConfidence * 0.45;
-                if (!hasWake || score < needed) return null;
+                if (!hasWake) return null;
+                if (score < needed)
+                {
+                    if (!ForWhisper || name != "wake+free" || score < minConfidence * 0.25) return null;
+                    check = true;
+                }
             }
 
             var heard = new HeardEventArgs
             {
                 Text = rest,
                 WakeOnly = rest.Length == 0,
-                Confidence = r.Confidence
+                Confidence = r.Confidence,
+                AudioHasWakeWord = hasWake,
+                CheckWakeWord = check
             };
+            if (!heard.WakeOnly) Attach(heard, r);
             foreach (var a in r.Alternates)
             {
                 string alt;
@@ -208,6 +248,28 @@ namespace HeyPC
                 if (alt.Length > 0 && alt != rest && !heard.Alternatives.Contains(alt)) heard.Alternatives.Add(alt);
             }
             return heard;
+        }
+
+        HeardEventArgs Unclear(RecognitionResult r)
+        {
+            if (!awake || !ForWhisper || r == null) return null;
+            if ((r.Text ?? "").Length < 3) return null; // noise
+            string guess;
+            var heard = new HeardEventArgs { AudioHasWakeWord = StripWakeWord(r.Text, out guess) };
+            heard.UnclearGuess = guess;
+            Attach(heard, r);
+            return heard.Audio == null || heard.Seconds < MinSeconds ? null : heard;
+        }
+
+        void Attach(HeardEventArgs heard, RecognitionResult r)
+        {
+            if (!ForWhisper || r.Audio == null) return;
+            using (var wav = new MemoryStream())
+            {
+                r.Audio.WriteToWaveStream(wav);
+                heard.Audio = wav.ToArray();
+                heard.Seconds = r.Audio.Duration.TotalSeconds;
+            }
         }
 
         bool StripWakeWord(string text, out string rest)

@@ -34,6 +34,19 @@ Diese Befehle funktionieren offline und ohne Konto:
 | wie spät ist es, welcher Tag ist heute | |
 | PC herunterfahren, PC neu starten | Fragt vorher nach |
 
+### Bessere Erkennung mit Whisper (empfohlen)
+
+Starte einmal `setup-whisper.cmd` und danach HeyPC neu. Das lädt [whisper.cpp](https://github.com/ggml-org/whisper.cpp) und ein Sprachmodell herunter (rund 200 MB) und prüft beide Dateien per Prüfsumme.
+
+Whisper übernimmt dann alles frei Gesprochene: Suchbegriffe, Diktate und freie Befehle. Es läuft ebenfalls nur auf deinem PC und braucht je Satz etwa eine Sekunde (gemessen auf einem Prozessor mit 16 Threads). Feste Befehle wie „öffne den Rechner“ laufen weiter sofort über Windows.
+
+| Gesagt | Nur Windows | Mit Whisper |
+|---|---|---|
+| öffne Discord und danach Spotify | Öffne die Scott und danach Swardt die frei | öffne Discord und danach Spotify |
+| suche auf YouTube nach Minecraft Tutorial | suche auf YouTube nach mein Kräfte Toto Rehe | suche auf YouTube nach Minecraft Tutorial |
+
+Zum Entfernen löschst du den Ordner `whisper`.
+
 ### Freie Befehle mit Claude (optional)
 
 Trag in den Einstellungen einen [Claude-API-Key](https://platform.claude.com/) ein. Dann gehen auch Sätze, die nicht in der Tabelle stehen, zum Beispiel „Claude, welche fünf Dateien in meinen Downloads sind am größten?“. Die Nutzung der API kostet Geld und wird über dein Console-Konto abgerechnet.
@@ -50,7 +63,7 @@ Reagiert HeyPC zu selten, senk die Mindest-Sicherheit. Reagiert es ungewollt, er
 
 ## Sicherheit und Datenschutz
 
-- **Aktivierungswort und Befehle werden auf deinem PC erkannt.** Es wird kein Ton gespeichert oder verschickt.
+- **Aktivierungswort und Befehle werden auf deinem PC erkannt.** Es wird kein Ton verschickt. Für Whisper liegt der einzelne Satz etwa eine Sekunde lang als Datei im Temp-Ordner und wird danach gelöscht.
 - **Mit API-Key** geht der erkannte Text eines freien Befehls an die Claude-API, dazu die letzten Anfragen der Sitzung und die Namen deiner installierten Apps. Führst du ein vorgeschlagenes Skript aus, geht auch dessen Ausgabe an Claude, damit du eine gesprochene Antwort bekommst. Ohne Key wird nichts gesendet.
 - **PowerShell-Befehle von Claude laufen nie von allein.** Du siehst das ganze Skript und musst auf „Ausführen“ klicken. Dasselbe gilt für Herunterfahren und Neustarten. Per Stimme lässt sich das nicht bestätigen, weil auch ein Video „ja“ sagen könnte.
 - **Alle anderen Aktionen laufen sofort**, auch wenn jemand anderes im Raum sie sagt.
@@ -60,7 +73,8 @@ Reagiert HeyPC zu selten, senk die Mindest-Sicherheit. Reagiert es ungewollt, er
 
 ## Bekannte Grenzen
 
-- Die eingebaute Windows-Erkennung ist bei frei gesprochenen Sätzen deutlich ungenauer als bei festen Befehlen.
+- Ohne Whisper werden frei gesprochene Sätze oft falsch verstanden.
+- Bisher nur mit einer Computerstimme getestet. Rückmeldungen mit echten Stimmen und Mikrofonen sind willkommen.
 - Englische App-Namen werden manchmal nicht verstanden. Schreibweisen nach Gehör lassen sich in `src/AppIndex.cs` unter `Aliases` ergänzen.
 - Laute Musik oder Videos stören die Erkennung.
 
@@ -71,11 +85,14 @@ build.cmd
 HeyPC.exe --selftest selftest.log
 ```
 
+Einzelne Teile laufen mit einem Namen dahinter: `logic`, `whisper`, `claude`, `computer` oder `jarvis`.
+
 Der Selbsttest lässt die Windows-Stimme Befehle in Audiodateien sprechen und schickt sie durch die echte Erkennung. Er nutzt weder Mikrofon noch Lautsprecher und führt nichts aus.
 
 | Datei | Aufgabe |
 |---|---|
 | `src/Voice.cs` | Aktivierungswort und Spracherkennung |
+| `src/Whisper.cs` | Genauere Erkennung freier Sätze |
 | `src/Commands.cs` | Eingebaute Befehle |
 | `src/AppIndex.cs` | Installierte Apps finden |
 | `src/Brain.cs` | Anfrage an Claude |

@@ -32,6 +32,12 @@ namespace HeyPC
             get { return Type == "powershell" || Type == "shutdown" || Type == "restart"; }
         }
 
+        /// <summary>Contains freely spoken words, so a second opinion from Whisper is worth it.</summary>
+        public bool HasFreeText
+        {
+            get { return Type == "web_search" || Type == "youtube_search" || Type == "type_text"; }
+        }
+
         public override string ToString()
         {
             return Value.Length == 0 ? Type : Type + ": " + Value;
@@ -119,7 +125,7 @@ namespace HeyPC
             m = Regex.Match(t, @"^(?:such(?:e)?(?: mal)?(?: im Internet| im Web| (?:auf|bei|in) Google)? nach|google(?: mal)?(?: nach)?) (.+)$", RegexOptions.IgnoreCase);
             if (m.Success) return new Command("web_search", m.Groups[1].Value);
 
-            m = Regex.Match(t, @"^(?:schreib(?:e)?|tipp(?:e)?) (.+)$", RegexOptions.IgnoreCase);
+            m = Regex.Match(t, @"^(?:schreib(?:e)?|tipp(?:e)?)[:,]? (.+)$", RegexOptions.IgnoreCase);
             if (m.Success) return new Command("type_text", m.Groups[1].Value);
 
             m = Regex.Match(t, @"^(?:schließ(?:e)?|beende|mach (.+) zu$) ?(.*)$", RegexOptions.IgnoreCase);
