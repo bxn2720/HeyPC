@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "heypc",
   "display_name": "HeyPC",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lets Claude control this Windows PC: apps, folders, volume, music and more.",
   "long_description": "Opens and closes apps, folders and websites, controls volume and music, saves screenshots and runs PowerShell scripts. PowerShell, shutdown and restart always show a HeyPC window first and only run after you click Run.",
   "author": { "name": "bxn2720", "url": "https://github.com/bxn2720" },
@@ -15,6 +15,7 @@
   },
   "tools": [
     { "name": "list_apps", "description": "List installed apps" },
+    { "name": "read_aloud", "description": "Read the answer aloud in HeyPC" },
     { "name": "open_app", "description": "Open an app" },
     { "name": "close_app", "description": "Close an app" },
     { "name": "open_folder", "description": "Open a folder" },

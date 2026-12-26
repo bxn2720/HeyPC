@@ -121,7 +121,8 @@ namespace HeyPC
         static void TestClaudeApp()
         {
             Out.AppendLine("== Claude app");
-            Check("link", "claude://claude.ai/new?q=Gr%C3%B6%C3%9Fe%20%26%20x%3D1%0A%0A(Gesprochen%20%C3%BCber%20HeyPC)", ClaudeApp.Link("Größe & x=1"));
+            Check("link", "claude://claude.ai/new?q=Gr%C3%B6%C3%9Fe%20%26%20x%3D1%0A%0A(Gesprochen%20%C3%BCber%20HeyPC)", ClaudeApp.Link("Größe & x=1", false));
+            Check("link asks to read aloud", "True", ClaudeApp.Link("Hallo", true).Contains("read_aloud").ToString());
             Check("nothing to send", "Es gibt gerade nichts zum Absenden.", Error(() => new ClaudeApp().Send()));
             Check("Claude cannot send by itself", "False", Command.Types.Contains(Command.SendToClaude).ToString());
         }
@@ -130,7 +131,8 @@ namespace HeyPC
         {
             Out.AppendLine("== Extension for the Claude app");
             var asked = new List<string>();
-            var server = new McpServer(apps, c => { asked.Add(c.ToString()); return c.Value == "\"yes\""; });
+            string pipe = "HeyPC.SelfTest." + Guid.NewGuid();
+            var server = new McpServer(apps, c => { asked.Add(c.ToString()); return c.Value == "\"yes\""; }, text => ReadAloud.Send(pipe, text));
             Func<string, string> call = args => server.Answer("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":" + args + "}");
             Action<string, string, string> has = (name, part, answer) => Check(name, "True", (answer != null && answer.Contains(part)).ToString());
 
@@ -150,6 +152,17 @@ namespace HeyPC
             has("script approved", "\"text\":\"yes\"", call("{\"name\":\"run_powershell\",\"arguments\":{\"script\":\"\\\"yes\\\"\"}}"));
             has("shutdown asks first", "declined", call("{\"name\":\"power\",\"arguments\":{\"action\":\"shutdown\"}}"));
             Check("asked three times", "3", asked.Count.ToString());
+
+            string say = "{\"name\":\"read_aloud\",\"arguments\":{\"text\":\"**Größte** Datei:\\n- [Film](https://x.y)\\n- Bild\"}}";
+            has("reading without HeyPC", "HeyPC is not open", call(say));
+            var heard = new List<string>();
+            ReadAloud.Listen(pipe, text => { heard.Add(text); return "ok " + heard.Count; });
+            has("reading aloud", "\"text\":\"ok 1\"", call(say));
+            has("reading again", "\"text\":\"ok 2\"", call(say));
+            Check("read text", "Größte Datei: Film. Bild", heard.Count > 0 ? heard[0] : "-");
+            has("nothing to read", "Missing argument", call("{\"name\":\"read_aloud\",\"arguments\":{\"text\":\" \"}}"));
+            string cut = ReadAloud.Clean(string.Concat(System.Linq.Enumerable.Repeat("Das ist ein Satz. ", 100)));
+            Check("long text ends after a sentence", "True", (cut.Length <= 1000 && cut.Length > 900 && cut.EndsWith("Satz.")).ToString());
         }
 
         static void TestParser(CommandParser parser)

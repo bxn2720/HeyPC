@@ -2,7 +2,7 @@
 
 Voice control for Windows with a wake word of your choice. Say "Claude" (or your own word), then what your PC should do.
 
-> **Beta 0.2.** Speak English or German. Wake word and commands are recognized on your PC.
+> **Beta 0.3.** Speak English or German. Wake word and commands are recognized on your PC.
 
 ![HeyPC](docs/main.png)
 
@@ -57,11 +57,13 @@ Anything that is not in the table goes to your normal [Claude desktop app](https
 1. You say "Claude, which five files in my downloads are the largest?"
 2. HeyPC opens a new chat in the Claude app with your sentence filled in.
 3. You say "**send it**" or press Enter. The Claude app does not send it by itself.
-4. Claude uses the HeyPC extension to do it on your PC, and answers in the chat.
+4. Claude uses the HeyPC extension to do it on your PC, answers in the chat, and HeyPC reads you the result aloud.
 
 **Set up the extension once:** in HeyPC, open **Settings → Connect to the Claude app**. It shows you `HeyPC.mcpb`. In the Claude app, go to **Settings → Desktop app → Extensions** (not "Plugins", which only takes ZIP files) and drag the file in, or choose **Advanced settings → Install Extension**. In older versions, the page is under **Settings → Extensions**. The Claude app may ask before it uses a tool for the first time.
 
-The extension also works without your voice: just type to Claude what your PC should do.
+The extension also works without your voice: just type to Claude what your PC should do. Add "read it aloud" if you want to hear the answer.
+
+HeyPC does not listen while it reads. To end it early, click **Stop reading** in the window or in the menu next to the clock. To turn it off, clear **Settings → Read answers aloud**. After updating HeyPC, install the new `HeyPC.mcpb` too, because reading aloud needs both.
 
 ### Or with the Claude API
 
@@ -78,7 +80,7 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 ## Security and privacy
 
 - **Wake word and commands are recognized on your PC.** No audio is sent anywhere. For Whisper, a single sentence is stored as a temporary file for about a second and then deleted.
-- **Free-form commands** send the recognized text to the Claude app or the Claude API. The API also gets the last requests of the session, the names of your installed apps, and the output of scripts you approve. In the Claude app, Claude gets what the extension's tools return.
+- **Free-form commands** send the recognized text to the Claude app or the Claude API. The API also gets the last requests of the session, the names of your installed apps, and the output of scripts you approve. In the Claude app, Claude gets what the extension's tools return. Answers that HeyPC reads aloud stay on your PC on their way from the extension to the window.
 - **PowerShell scripts from Claude never run on their own.** HeyPC shows you the whole script, and you have to click "Run". The same goes for shutting down and restarting, and it also holds in the Claude app. You cannot confirm by voice, because a video could say "yes" too.
 - **"Send it" only works** within 60 seconds after HeyPC filled in a chat, and only while the Claude app is in front.
 - **All other actions run at once**, even if someone else in the room says them.
@@ -110,6 +112,7 @@ The self test lets the Windows voices speak commands into audio files and sends 
 | `src/AppIndex.cs` | Finds installed apps |
 | `src/ClaudeApp.cs` | Hands sentences to the Claude app |
 | `src/McpServer.cs`, `extension/` | Extension for the Claude app (`HeyPC.exe --mcp`) |
+| `src/ReadAloud.cs` | Brings answers from the chat to the window that reads them |
 | `src/Brain.cs` | Requests to the Claude API |
 | `src/Executor.cs` | Carries out actions |
 | `src/MainForm.cs`, `src/Dialogs.cs`, `src/L.cs` | User interface and languages |

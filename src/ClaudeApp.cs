@@ -22,15 +22,16 @@ namespace HeyPC
             }
         }
 
-        public static string Link(string text)
+        public static string Link(string text, bool readAloud)
         {
-            return "claude://claude.ai/new?q=" + Uri.EscapeDataString(text + "\n\n" +
-                L.T("(Spoken via HeyPC)", "(Gesprochen über HeyPC)"));
+            return "claude://claude.ai/new?q=" + Uri.EscapeDataString(text + "\n\n" + (readAloud
+                ? L.T("(Spoken via HeyPC. Read me the result with read_aloud.)", "(Gesprochen über HeyPC. Lies mir das Ergebnis mit read_aloud vor.)")
+                : L.T("(Spoken via HeyPC)", "(Gesprochen über HeyPC)")));
         }
 
-        public void Open(string text)
+        public void Open(string text, bool readAloud)
         {
-            Process.Start(Link(text));
+            Process.Start(Link(text, readAloud));
             openedAt = DateTime.Now;
         }
 

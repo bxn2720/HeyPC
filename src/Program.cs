@@ -11,7 +11,7 @@ namespace HeyPC
 {
     static class Program
     {
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
 
         [STAThread]
         static int Main(string[] args)
@@ -23,7 +23,7 @@ namespace HeyPC
             if (args.Length > 0 && args[0] == "--mcp")
             {
                 Application.EnableVisualStyles();
-                new McpServer(AppIndex.FromStartMenu(), c => ConfirmForm.Ask(null, c))
+                new McpServer(AppIndex.FromStartMenu(), c => ConfirmForm.Ask(null, c), text => ReadAloud.Send(ReadAloud.PipeName, text))
                     .Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
                 return 0;
             }

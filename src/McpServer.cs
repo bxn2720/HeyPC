@@ -20,11 +20,14 @@ namespace HeyPC
             "Controls the user's Windows PC. Messages marked \"Spoken via HeyPC\" come from speech recognition: " +
             "read them by sound and meaning, and carry them out with these tools. Use run_powershell only when no other tool fits; " +
             "the user sees the script and has to approve it, so keep it short and readable. " +
-            "Delete or overwrite only what the user explicitly asked for. Ask when it is unclear what was meant.";
+            "Delete or overwrite only what the user explicitly asked for. Ask when it is unclear what was meant. " +
+            "When a message asks for read_aloud, call it once as the last tool, also for a question back or when something failed, " +
+            "and then write the answer in the chat as usual.";
 
         readonly AppIndex apps;
         readonly Executor executor;
         readonly Func<Command, bool> confirm;
+        readonly Func<string, string> readAloud;
         readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 10000000 };
         readonly List<Tool> tools;
 
@@ -36,8 +39,9 @@ namespace HeyPC
             public Func<Dictionary<string, object>, Command> ToCommand;
         }
 
-        public McpServer(AppIndex apps, Func<Command, bool> confirm)
+        public McpServer(AppIndex apps, Func<Command, bool> confirm, Func<string, string> readAloud)
         {
+            this.readAloud = readAloud;
             this.apps = apps;
             this.confirm = confirm;
             executor = new Executor(apps);
@@ -64,6 +68,9 @@ namespace HeyPC
             return new List<Tool>
             {
                 new Tool { Name = "list_apps", Title = "List installed apps", Description = "Names of all apps in the Start menu.", ReadOnly = true },
+                new Tool { Name = "read_aloud", Title = "Read the answer aloud", Description = "HeyPC speaks a text to the user. Use it when the user asks for it or their message came from HeyPC and asks for read_aloud. " +
+                    "Give the result itself in one to three short spoken sentences, in the user's language, without formatting, paths or links.",
+                    Inputs = { { "text", Text("What to say") } }, ReadOnly = true },
                 new Tool { Name = "open_app", Title = "Open an app", Description = "Opens an installed app. If the name is not found, use list_apps.",
                     Inputs = { { "name", Text("Name of the app, e.g. Spotify") } }, ToCommand = a => new Command("open_app", Get(a, "name")) },
                 new Tool { Name = "close_app", Title = "Close an app", Description = "Asks an open app to close. It can still offer to save.",
@@ -179,6 +186,7 @@ namespace HeyPC
             try
             {
                 if (tool.Name == "list_apps") return Content(id, string.Join("\n", apps.Names), false);
+                if (tool.Name == "read_aloud") return Content(id, readAloud(Get(a as Dictionary<string, object> ?? new Dictionary<string, object>(), "text")), false);
                 Command c = tool.ToCommand(a as Dictionary<string, object> ?? new Dictionary<string, object>());
                 if (c.NeedsConfirmation && !confirm(c)) return Content(id, "The user declined. Do not try again unless they ask for it.", true);
                 return Content(id, executor.Run(c).GetAwaiter().GetResult(), false);

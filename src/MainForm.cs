@@ -77,12 +77,14 @@ namespace HeyPC
         readonly RichTextBox log = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Theme.Panel, ForeColor = Theme.Text, TabStop = false };
         readonly TextBox input = new TextBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle, BackColor = Theme.Panel, ForeColor = Theme.Text, Font = new Font("Segoe UI", 11f) };
         readonly Button micButton = Theme.Button(L.T("Turn mic off", "Mikrofon aus"));
+        readonly Button stopButton = Theme.Button(L.T("Stop reading", "Vorlesen stoppen"));
         readonly NotifyIcon tray = new NotifyIcon();
 
         Voice voice;
         Whisper whisper;
         bool micOn = true, busy, checking, quitting, listenNext;
         DateTime ignoreUntil = DateTime.MinValue;
+        Prompt reading;
 
         public MainForm()
         {
@@ -93,12 +95,18 @@ namespace HeyPC
             BuildUi();
 
             awakeTimer.Tick += (s, e) => Sleep();
-            synth.SpeakCompleted += (s, e) => { ignoreUntil = DateTime.Now.AddMilliseconds(400); if (listenNext) ListenNext(); };
+            synth.SpeakCompleted += (s, e) =>
+            {
+                ignoreUntil = DateTime.Now.AddMilliseconds(400);
+                if (e.Prompt == reading) { reading = null; stopButton.Visible = false; }
+                if (listenNext) ListenNext();
+            };
             try { synth.SelectVoiceByHints(VoiceGender.NotSet, VoiceAge.NotSet, 0, new CultureInfo(config.Culture)); }
             catch (Exception) { /* default voice */ }
 
             Shown += (s, e) =>
             {
+                ReadAloud.Listen(ReadAloud.PipeName, text => (string)Invoke(new Func<string>(() => ReadFromClaude(text))));
                 Write("HeyPC", apps.Names.Count() + L.T(" apps found. ", " Apps gefunden. ") + (
                     brain.Available ? L.T("Free-form commands go to the Claude API.", "Freie Befehle gehen an die Claude-API.")
                     : ClaudeApp.Installed ? L.T("Free-form commands go to your Claude app.", "Freie Befehle gehen an deine Claude-App.")
@@ -147,7 +155,7 @@ namespace HeyPC
             var settings = Theme.Button(L.T("Settings", "Einstellungen"));
             var help = Theme.Button(L.T("Commands", "Befehle"));
             var buttons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0) };
-            buttons.Controls.AddRange(new Control[] { micButton, settings, help });
+            buttons.Controls.AddRange(new Control[] { micButton, settings, help, stopButton });
 
             root.Controls.Add(head, 0, 0);
             root.Controls.Add(logFrame, 0, 1);
@@ -155,6 +163,8 @@ namespace HeyPC
             root.Controls.Add(buttons, 0, 3);
             Controls.Add(root);
 
+            stopButton.Visible = false;
+            stopButton.Click += (s, e) => synth.SpeakAsyncCancelAll();
             micButton.Click += (s, e) => ToggleMic();
             settings.Click += (s, e) => OpenSettings();
             help.Click += (s, e) => ShowHelp();
@@ -173,6 +183,7 @@ namespace HeyPC
             var menu = new ContextMenuStrip();
             menu.Items.Add(L.T("Open", "Öffnen"), null, (s, e) => ShowWindow());
             menu.Items.Add(L.T("Microphone on/off", "Mikrofon an/aus"), null, (s, e) => ToggleMic());
+            menu.Items.Add(L.T("Stop reading", "Vorlesen stoppen"), null, (s, e) => synth.SpeakAsyncCancelAll());
             menu.Items.Add(L.T("Exit", "Beenden"), null, (s, e) => { quitting = true; Close(); });
             tray.Icon = Icon;
             tray.Text = "HeyPC";
@@ -346,7 +357,7 @@ namespace HeyPC
                 }
                 else if (!brain.Available && ClaudeApp.Installed)
                 {
-                    claudeApp.Open(text);
+                    claudeApp.Open(text, config.SpeakReplies);
                     Answer(L.T("I put it into the Claude app. Say “send it” or press Enter.", "Steht in der Claude-App. Sag „absenden“ oder drück Enter."));
                     listenNext = true;
                 }
@@ -398,6 +409,17 @@ namespace HeyPC
         {
             Write("HeyPC", text, Theme.Text);
             Say(text);
+        }
+
+        /// <summary>An answer from the chat in the Claude app. Returns what Claude is told about it.</summary>
+        string ReadFromClaude(string text)
+        {
+            Write("Claude", text, Theme.Text);
+            if (!config.SpeakReplies) return "The user turned reading aloud off. Just answer in the chat.";
+            if (reading != null) synth.SpeakAsyncCancel(reading);
+            reading = synth.SpeakAsync(text);
+            stopButton.Visible = true;
+            return "HeyPC is reading it aloud.";
         }
 
         void Fail(string text)
