@@ -163,8 +163,8 @@ namespace HeyPC
             }
             System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + file + "\"");
             MessageBox.Show(this, L.T(
-                "Once, so that Claude can control this PC:\n\n1. Open the Claude app, then Settings > Extensions.\n2. Drag HeyPC.mcpb from the Explorer window into it, or choose Advanced settings > Install Extension.\n3. Check the details and confirm.",
-                "Einmalig, damit Claude diesen PC steuern kann:\n\n1. Öffne die Claude-App und dort Einstellungen > Erweiterungen.\n2. Zieh HeyPC.mcpb aus dem Explorer-Fenster hinein oder wähle Erweiterte Einstellungen > Erweiterung installieren.\n3. Prüf die Angaben und bestätige."), "HeyPC");
+                "Once, so that Claude can control this PC:\n\n1. Open the Claude app, then Settings > Desktop app > Extensions (not Plugins). In older versions: Settings > Extensions.\n2. Drag HeyPC.mcpb from the Explorer window into it, or choose Advanced settings > Install Extension.\n3. Check the details and confirm.",
+                "Einmalig, damit Claude diesen PC steuern kann:\n\n1. Öffne die Claude-App und dort Einstellungen > Desktop-App > Erweiterungen (nicht Plugins). In älteren Versionen: Einstellungen > Erweiterungen.\n2. Zieh HeyPC.mcpb aus dem Explorer-Fenster hinein oder wähle Erweiterte Einstellungen > Erweiterung installieren.\n3. Prüf die Angaben und bestätige."), "HeyPC");
         }
 
         static TextBox Field(TableLayoutPanel t, string label, string help, string value)

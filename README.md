@@ -59,7 +59,7 @@ Anything that is not in the table goes to your normal [Claude desktop app](https
 3. You say "**send it**" or press Enter. The Claude app does not send it by itself.
 4. Claude uses the HeyPC extension to do it on your PC, and answers in the chat.
 
-**Set up the extension once:** in HeyPC, open **Settings → Connect to the Claude app**. It shows you `HeyPC.mcpb`. In the Claude app, go to **Settings → Extensions** and drag the file in, or choose **Advanced settings → Install Extension**. The Claude app may ask before it uses a tool for the first time.
+**Set up the extension once:** in HeyPC, open **Settings → Connect to the Claude app**. It shows you `HeyPC.mcpb`. In the Claude app, go to **Settings → Desktop app → Extensions** (not "Plugins", which only takes ZIP files) and drag the file in, or choose **Advanced settings → Install Extension**. In older versions, the page is under **Settings → Extensions**. The Claude app may ask before it uses a tool for the first time.
 
 The extension also works without your voice: just type to Claude what your PC should do.
 
