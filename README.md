@@ -10,9 +10,10 @@ Voice control for Windows with a wake word of your choice. Say "Claude" (or your
 
 You need Windows 10 or 11, a microphone, and the English (US) or German language pack with speech recognition. There is nothing else to install.
 
-1. Download the repo (**Code → Download ZIP**) and unpack it, or clone it.
-2. Double-click `build.cmd`. It creates `HeyPC.exe` with the compiler that ships with Windows.
-3. Start `HeyPC.exe` and say "**Claude, open the calculator**".
+1. Download `HeyPC.exe` and `HeyPC.mcpb` from the [releases](https://github.com/bxn2720/HeyPC/releases) into one folder of their own.
+2. Start `HeyPC.exe` and say "**Claude, open the calculator**".
+
+`HeyPC.exe` is not signed, so Windows may warn you the first time. If you would rather build it yourself, download the repo (**Code → Download ZIP**), unpack it and double-click `build.cmd`. It uses the compiler that ships with Windows.
 
 You can also say just "Claude", wait for the sound, and speak your command within 8 seconds. When minimized, HeyPC keeps listening next to the clock. Closing the window ends it.
 
@@ -38,7 +39,7 @@ These work offline and without an account:
 
 ### Better recognition with Whisper (recommended)
 
-Run `setup-whisper.cmd` once, then restart HeyPC. It downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a language model (about 200 MB) and verifies both by checksum.
+Run `setup-whisper.cmd` once, then restart HeyPC. If you downloaded only the release, first put `setup-whisper.cmd` and `setup-whisper.ps1` from this repo next to `HeyPC.exe`. The script downloads [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a language model (about 200 MB) and verifies both by checksum.
 
 Whisper then handles everything you say freely: search terms, dictation and free-form commands. It also runs only on your PC and takes about one second per sentence (measured on a processor with 16 threads). Fixed commands still run at once.
 
