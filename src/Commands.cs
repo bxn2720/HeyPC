@@ -27,7 +27,7 @@ namespace HeyPC
         {
             "open_app", "close_app", "open_folder", "open_url", "web_search", "youtube_search",
             "volume_up", "volume_down", "volume_set", "mute_toggle",
-            "media_playpause", "media_next", "media_prev",
+            "media_playpause", "media_next", "media_prev", "play_playlist",
             "type_text", "screenshot", "show_desktop", "lock_pc", "tell_time", "tell_date",
             "shutdown", "restart", "powershell"
         };
@@ -41,7 +41,7 @@ namespace HeyPC
         /// <summary>Contains freely spoken words, so a second opinion from Whisper is worth it.</summary>
         public bool HasFreeText
         {
-            get { return Type == "web_search" || Type == "youtube_search" || Type == "type_text"; }
+            get { return Type == "web_search" || Type == "youtube_search" || Type == "type_text" || Type == "play_playlist"; }
         }
 
         public override string ToString()
@@ -62,10 +62,12 @@ namespace HeyPC
         // contains the same optional list twice.
         public string[] Open, OpenArticles, Close, CloseArticles, Volume, FreeText;
         public string Percent;
+        /// <summary>For the parser: what comes before the name of a game.</summary>
+        public string[] GameStarts;
 
         // For the parser. Group 1 is the interesting part.
-        public string Polite, SetVolume, SearchYouTube, SearchWeb, Type;
-        public string[] CloseApp, OpenAny;
+        public string Polite, SetVolume, SearchYouTube, SearchWeb, Type, OnSteam;
+        public string[] CloseApp, OpenAny, PlayGame, PlayPlaylist;
 
         void Add(string type, string phrases)
         {
@@ -80,6 +82,9 @@ namespace HeyPC
             get { return L.German ? German : English; }
         }
 
+        const string GermanPlay = @"^(?:spiel|spiele|starte|start|öffne|mach|mache|hör|höre)(?: mir)?(?: mal)?(?: bitte)?(?: meine| die| eine| den| das| the)?";
+        const string GermanPlayEnd = @"(?: (?:auf|über|in|bei|mit|von|via) Apple Music)?(?: ab| an)?$";
+
         static Phrases MakeGerman()
         {
             var p = new Phrases
@@ -91,18 +96,28 @@ namespace HeyPC
                 Volume = new[] { "Lautstärke auf", "stelle die Lautstärke auf" },
                 FreeText = new[] { "suche nach", "suche im Internet nach", "suche auf Google nach", "suche auf YouTube nach", "schreibe" },
                 Percent = "Prozent",
+                GameStarts = "start|starte|startet|starte das Spiel|öffne|öffne das Spiel|spiel|spiele|spiel das Spiel|zocke".Split('|'),
                 Polite = @"^bitte\s+|\s+bitte$",
                 SetVolume = @"^(?:stell(?:e)? die )?Lautstärke auf (\d{1,3})(?: ?%| Prozent)?$",
                 SearchYouTube = @"^such(?:e)?(?: mal)?(?: (?:auf|bei|in))? YouTube nach (.+)$",
                 SearchWeb = @"^(?:such(?:e)?(?: mal)?(?: im Internet| im Web| (?:auf|bei|in) Google)? nach|google(?: mal)?(?: nach)?) (.+)$",
                 Type = @"^(?:schreib(?:e)?|tipp(?:e)?)[:,]? (.+)$",
                 CloseApp = new[] { @"^(?:schließ(?:e)?|beende) (.+)$", @"^mach(?:e)? (.+) zu$" },
-                OpenAny = new[] { @"^(?:öffne|starte|start|zeig(?:e)?(?: mir)?)(?: den| die| das| meine| meinen)? (?:Ordner )?(.+?)(?:[ -]Ordner)?$", @"^mach(?:e)? (.+) auf$" }
+                OpenAny = new[] { @"^(?:öffne|öffnet|starte|startet|start|zeig(?:e)?(?: mir)?)(?: mal)?(?: den| die| das| meine| meinen| the)? (?:Ordner |Spiel |App )?(.+?)(?:[ -]Ordner)?$", @"^mach(?:e)? (.+) auf$", @"^(.+) (?:öffnen|starten|spielen)$" },
+                OnSteam = @"\s+(?:über|auf|in|mit|bei|von|via) Steam(?=$|\s+(?:ab|an|auf|öffnen|starten|spielen)$)",
+                PlayGame = new[] { @"^(?:spiel|spiele|zock|zocke)(?: mal)?(?: das)?(?: Spiel)? (.+)$" },
+                PlayPlaylist = new[]
+                {
+                    GermanPlay + @"(?: Apple Music)? Playlist(?: namens)? (.+?)" + GermanPlayEnd,
+                    GermanPlay + @"(?: Apple Music)? (.+?)[ -]Playlist" + GermanPlayEnd,
+                    GermanPlay + @" (.+?) (?:auf|über|in|bei|mit|von|via) Apple Music(?: ab| an)?$",
+                    @"^(?:meine |die )?(.+?)[ -]Playlist(?: (?:auf|über|in|bei|mit|von) Apple Music)? (?:abspielen|starten|spielen)$"
+                }
             };
             p.Add("volume_up", "lauter|mach lauter|mach es lauter|mach die Musik lauter|Lautstärke hoch");
             p.Add("volume_down", "leiser|mach leiser|mach es leiser|mach die Musik leiser|Lautstärke runter");
             p.Add("mute_toggle", "stumm|stumm schalten|schalte stumm|Ton aus|Ton an|mach den Ton aus|mach den Ton an");
-            p.Add("media_playpause", "Pause|Musik an|Musik aus|Musik pausieren|Musik weiter|spiel weiter|Musik abspielen|Wiedergabe stoppen");
+            p.Add("media_playpause", "Pause|Musik an|Musik aus|Musik pausieren|Musik weiter|spiel weiter|Musik abspielen|spiel Musik|spiele Musik|Wiedergabe stoppen");
             p.Add("media_next", "nächstes Lied|nächster Song|nächster Titel|überspringen|Lied überspringen");
             p.Add("media_prev", "vorheriges Lied|letztes Lied|vorheriger Song|vorheriger Titel");
             p.Add("screenshot", "Screenshot|mach einen Screenshot|mache einen Screenshot|Bildschirmfoto|mach ein Bildschirmfoto");
@@ -129,13 +144,22 @@ namespace HeyPC
                 Volume = new[] { "volume to", "set the volume to" },
                 FreeText = new[] { "search for", "search the web for", "search Google for", "search YouTube for", "type" },
                 Percent = "percent",
+                GameStarts = "start|start the game|open|launch|play".Split('|'),
                 Polite = @"^please\s+|,?\s+please$",
                 SetVolume = @"^(?:set )?(?:the )?volume to (\d{1,3})(?: ?%| percent)?$",
                 SearchYouTube = @"^search(?: on)? YouTube for (.+)$",
                 SearchWeb = @"^(?:search(?: the web| online|(?: on)? Google)? for|google|look up) (.+)$",
                 Type = @"^(?:type|write)[:,]? (.+)$",
                 CloseApp = new[] { @"^(?:close|quit|exit) (.+)$" },
-                OpenAny = new[] { @"^(?:open|start|launch|show me)(?: the| my)? (.+?)(?: folder)?$" }
+                OpenAny = new[] { @"^(?:open|start|launch|show me)(?: the| my)? (?:game |app )?(.+?)(?: folder)?$" },
+                OnSteam = @"\s+(?:on|in|with|from|through|via) Steam$",
+                PlayGame = new[] { @"^play(?: the)?(?: game)? (.+)$" },
+                PlayPlaylist = new[]
+                {
+                    @"^(?:play|start|open)(?: my| the)?(?: Apple Music)? Playlist(?: called| named)? (.+?)(?: (?:on|in|with|from) Apple Music)?$",
+                    @"^(?:play|start|open)(?: my| the)?(?: Apple Music)? (.+?)[ -]Playlist(?: (?:on|in|with|from) Apple Music)?$",
+                    @"^(?:play|start)(?: my| the)? (.+?) (?:on|in|with|from) Apple Music$"
+                }
             };
             p.Add("volume_up", "louder|volume up|turn it up|turn up the volume");
             p.Add("volume_down", "quieter|volume down|turn it down|turn down the volume");
@@ -204,15 +228,51 @@ namespace HeyPC
             v = Match(t, p.Type);
             if (v != null) return new Command("type_text", v);
 
+            v = Playlist(t, p);
+            if (v != null) return new Command("play_playlist", v);
+
             v = Match(t, p.CloseApp);
             if (v != null)
             {
-                string app = apps.Find(v) ?? apps.Find(Closest(v, apps.SpokenNames));
+                string app = apps.Find(v) ?? apps.Find(Names.Closest(v, apps.SpokenNames));
                 return app == null ? null : new Command("close_app", app);
             }
 
+            string without = Regex.Replace(t, p.OnSteam, "", RegexOptions.IgnoreCase);
+            bool onSteam = without != t;
+            v = Match(without, p.PlayGame);
+            if (v == null && onSteam) v = Match(without, p.OpenAny);
+            if (v != null)
+            {
+                string game = apps.FindGame(v) ?? Names.Closest(v, apps.Games, 1) ?? Names.Glued(without, p.GameStarts, apps.Games, 1);
+                if (game != null) return new Command("open_app", game);
+                // Claude could not start it either, so just say that it is not there.
+                return onSteam ? new Command("open_app", v) : null;
+            }
+
             v = Match(t, p.OpenAny);
-            return v == null ? null : Open(v) ?? Open(Closest(v, p.Folders.Keys.Concat(Sites.Keys).Concat(apps.SpokenNames)));
+            c = v == null ? null : Open(v) ?? Open(Names.Closest(v, p.Folders.Keys.Concat(Sites.Keys).Concat(apps.SpokenNames)));
+            bool onlyGames = onSteam || Regex.IsMatch(without, "^(?:spiel|zock|play)", RegexOptions.IgnoreCase);
+            return c ?? Open(Names.Glued(without, p.GameStarts, apps.Games, onlyGames ? 1 : 0));
+        }
+
+        static string Playlist(string t, Phrases p)
+        {
+            t = Regex.Replace(t, @"\bPlay[ -]?list(?:e|en|s)?\b", "Playlist", RegexOptions.IgnoreCase);
+            t = Regex.Replace(t, @"\bApple[ -]?Musi[ck]\b", "Apple Music", RegexOptions.IgnoreCase);
+            if (Regex.IsMatch(t, @"\b(?:Spotify|YouTube)\b", RegexOptions.IgnoreCase)) return null;
+            string name = Match(t, p.PlayPlaylist);
+            if (name == null) return null;
+            name = name.Trim(' ', '-', '"', '„', '“', '”', '»', '«');
+            return name.Length == 0 || Regex.IsMatch(name, "^(?:meine|die|eine|my|the|a|Musik|music)$", RegexOptions.IgnoreCase) ? null : name;
+        }
+
+        /// <summary>For the transcript: "öffne Juhtjuhb" is only how the German recognizer spells YouTube.</summary>
+        public static string Spell(string text)
+        {
+            foreach (string pair in "Jutjub=YouTube|Juhtjuhb=YouTube|Diskord=Discord|Stiem=Steam|Spottifei=Spotify".Split('|'))
+                text = Regex.Replace(text, @"\b" + pair.Split('=')[0] + @"\b", pair.Split('=')[1], RegexOptions.IgnoreCase);
+            return text;
         }
 
         Command Open(string name)
@@ -223,39 +283,6 @@ namespace HeyPC
             found = apps.Find(name);
             if (found != null) return new Command("open_app", found);
             return Sites.TryGetValue(name, out found) ? new Command("open_url", found) : null;
-        }
-
-        /// <summary>
-        /// The name that differs by a letter or two, such as "Rechler" for "Rechner", or null.
-        /// Short names have to be right, because there one letter makes another word.
-        /// </summary>
-        static string Closest(string spoken, IEnumerable<string> names)
-        {
-            spoken = spoken.ToLowerInvariant();
-            int allowed = spoken.Length < 5 ? 0 : spoken.Length < 10 ? 1 : 2;
-            if (allowed == 0) return null;
-            var near = names.Where(n => Math.Abs(n.Length - spoken.Length) <= allowed)
-                .Select(n => new { Name = n, Distance = Distance(spoken, n.ToLowerInvariant()) })
-                .Where(n => n.Distance <= allowed).OrderBy(n => n.Distance).ToList();
-            return near.Count == 0 || near.Count > 1 && near[0].Distance == near[1].Distance ? null : near[0].Name;
-        }
-
-        /// <summary>How many letters have to be changed, added or removed (Levenshtein).</summary>
-        static int Distance(string a, string b)
-        {
-            var row = Enumerable.Range(0, b.Length + 1).ToArray();
-            for (int i = 1; i <= a.Length; i++)
-            {
-                int diagonal = row[0];
-                row[0] = i;
-                for (int j = 1; j <= b.Length; j++)
-                {
-                    int next = Math.Min(Math.Min(row[j], row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
-                    diagonal = row[j];
-                    row[j] = next;
-                }
-            }
-            return row[b.Length];
         }
 
         static string Match(string text, params string[] patterns)

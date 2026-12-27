@@ -44,7 +44,7 @@ namespace HeyPC
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            Text = "HeyPC";
+            Text = "HeyPC waves";
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) scale = g.DpiX / 96f;
             width = (int)(AreaWidth * scale);
             height = (int)(AreaHeight * scale);

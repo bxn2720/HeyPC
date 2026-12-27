@@ -67,11 +67,11 @@ namespace HeyPC
         {
             return new List<Tool>
             {
-                new Tool { Name = "list_apps", Title = "List installed apps", Description = "Names of all apps in the Start menu.", ReadOnly = true },
+                new Tool { Name = "list_apps", Title = "List installed apps", Description = "Names of all apps in the Start menu and all installed Steam games.", ReadOnly = true },
                 new Tool { Name = "read_aloud", Title = "Read the answer aloud", Description = "HeyPC speaks a text to the user. Use it when the user asks for it or their message came from HeyPC and asks for read_aloud. " +
                     "Give the result itself in one to three short spoken sentences, in the user's language, without formatting, paths or links.",
                     Inputs = { { "text", Text("What to say") } }, ReadOnly = true },
-                new Tool { Name = "open_app", Title = "Open an app", Description = "Opens an installed app. If the name is not found, use list_apps.",
+                new Tool { Name = "open_app", Title = "Open an app", Description = "Opens an installed app or Steam game. If the name is not found, use list_apps.",
                     Inputs = { { "name", Text("Name of the app, e.g. Spotify") } }, ToCommand = a => new Command("open_app", Get(a, "name")) },
                 new Tool { Name = "close_app", Title = "Close an app", Description = "Asks an open app to close. It can still offer to save.",
                     Inputs = { { "name", Text("Name of the app") } }, ToCommand = a => new Command("close_app", Get(a, "name")), Destructive = true },
@@ -98,6 +98,8 @@ namespace HeyPC
                         }
                         throw new UserError("Unknown key");
                     } },
+                new Tool { Name = "play_playlist", Title = "Play a playlist", Description = "Plays one of the user's playlists in the Apple Music app. Starts the app if needed.",
+                    Inputs = { { "name", Text("Name of the playlist") } }, ToCommand = a => new Command("play_playlist", Get(a, "name")) },
                 new Tool { Name = "save_screenshot", Title = "Save a screenshot", Description = "Saves a screenshot in Pictures\\HeyPC. The image is not returned.", ToCommand = a => new Command("screenshot") },
                 new Tool { Name = "show_desktop", Title = "Show the desktop", Description = "Minimizes all windows.", ToCommand = a => new Command("show_desktop") },
                 new Tool { Name = "lock_pc", Title = "Lock the PC", Description = "Locks the screen.", ToCommand = a => new Command("lock_pc") },

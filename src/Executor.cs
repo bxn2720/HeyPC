@@ -63,8 +63,8 @@ namespace HeyPC
                 case "open_app":
                     string name = apps.Find(c.Value);
                     if (name == null) throw new UserError(L.T("I cannot find an app called ", "Ich finde keine App namens ") + c.Value + ".");
-                    Process.Start("explorer.exe", "\"shell:AppsFolder\\" + apps.IdOf(name) + "\"");
-                    return name + L.T(" is opening.", " wird geöffnet.");
+                    Open(name);
+                    return apps.IdOf(name).StartsWith("steam:") ? name + L.T(" is starting in Steam.", " wird über Steam gestartet.") : name + L.T(" is opening.", " wird geöffnet.");
 
                 case "close_app": return CloseApp(c.Value);
                 case "open_folder": return OpenFolder(c.Value);
@@ -99,6 +99,11 @@ namespace HeyPC
                 case "media_next": Press(MediaNext, 1); return L.T("Next track.", "Nächster Titel.");
                 case "media_prev": Press(MediaPrev, 1); return L.T("Previous track.", "Vorheriger Titel.");
 
+                case "play_playlist":
+                    string music = apps.Find("Apple Music");
+                    if (music == null) throw new UserError(L.T("Playlists need the Apple Music app.", "Für Playlists brauche ich die App Apple Music."));
+                    return await Task.Run(() => AppleMusic.Play(c.Value, () => Open(music)));
+
                 case "type_text": return TypeText(c.Value);
                 case "screenshot": return TakeScreenshot();
                 case "show_desktop":
@@ -117,6 +122,13 @@ namespace HeyPC
                 case "powershell": return await Task.Run(() => RunPowerShell(c.Value));
             }
             throw new UserError(L.T("Unknown command: ", "Unbekannter Befehl: ") + c.Type);
+        }
+
+        void Open(string name)
+        {
+            string id = apps.IdOf(name);
+            if (id.StartsWith("steam:")) Process.Start(id);
+            else Process.Start("explorer.exe", "\"shell:AppsFolder\\" + id + "\"");
         }
 
         /// <summary>Name of the program whose window is in front, or "".</summary>
@@ -154,7 +166,7 @@ namespace HeyPC
                         string title = p.MainWindowTitle;
                         // "Program Manager" is the desktop itself.
                         if (title.Length == 0 || title == "Program Manager" || p.Id == Process.GetCurrentProcess().Id) continue;
-                        bool match = title.Equals(name, StringComparison.CurrentCultureIgnoreCase)
+                        bool match = Names.Same(title, name)
                             || title.EndsWith("- " + name, StringComparison.CurrentCultureIgnoreCase)
                             || title.EndsWith("– " + name, StringComparison.CurrentCultureIgnoreCase)
                             || p.ProcessName.Equals(name.Replace(" ", ""), StringComparison.CurrentCultureIgnoreCase);

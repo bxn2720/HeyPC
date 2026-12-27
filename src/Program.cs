@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -12,6 +13,11 @@ namespace HeyPC
     static class Program
     {
         public const string Version = "0.3.0";
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int how);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
 
         [STAThread]
         static int Main(string[] args)
@@ -33,7 +39,9 @@ namespace HeyPC
             {
                 if (!first)
                 {
-                    MessageBox.Show(L.T("HeyPC is already running. You find it next to the clock.", "HeyPC läuft schon. Du findest es unten rechts neben der Uhr."), "HeyPC");
+                    IntPtr window = FindWindow(null, "HeyPC");
+                    if (IsIconic(window)) ShowWindow(window, 9); // restore
+                    SetForegroundWindow(window);
                     return 0;
                 }
                 Application.EnableVisualStyles();

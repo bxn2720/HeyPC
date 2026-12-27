@@ -25,8 +25,8 @@ namespace HeyPC
                 var apps = new AppIndex(new Dictionary<string, string>
                 {
                     { "Google Chrome", "a" }, { "Rechner", "b" }, { "Spotify", "c" }, { "Editor", "d" },
-                    { "Discord", "e" }, { "Paint", "f" }, { "Paint 3D", "g" }
-                });
+                    { "Discord", "e" }, { "Paint", "f" }, { "Paint 3D", "g" }, { "Minecraft Launcher", "h" }
+                }, TestGames());
                 var parser = new CommandParser(apps);
                 bool all = part == "all";
                 L.German = true;
@@ -62,6 +62,16 @@ namespace HeyPC
             Out.AppendLine((ok ? "ok    " : "FAIL  ") + name + "  ->  " + actual + (ok ? "" : "   (expected " + expected + ")"));
         }
 
+        static Dictionary<string, string> TestGames()
+        {
+            var games = new Dictionary<string, string>(StringComparer.CurrentCultureIgnoreCase);
+            int id = 10;
+            foreach (string name in "Battlefield™ 6|Hollow Knight|Schedule I|Counter-Strike 2|Portal 2|Minecraft Dungeons|Detroit: Become Human|Steamworks Common Redistributables".Split('|'))
+                Steam.Add(games, "\"AppState\"\n{\n\t\"appid\"\t\t\"" + id++ + "\"\n\t\"name\"\t\t\"" + name + "\"\n\t\"StateFlags\"\t\t\"4\"\n}");
+            Steam.Add(games, "\"appid\" \"99\" \"name\" \"Half downloaded\" \"StateFlags\" \"1026\"");
+            return games;
+        }
+
         static Config German(string word)
         {
             return new Config { Culture = "de-DE", WakeWord = word, WakeVariants = Config.SuggestVariants(word, "de-DE") };
@@ -89,6 +99,9 @@ namespace HeyPC
                 t("type Hello world", "type_text: Hello world");
                 t("What’s the time?", "tell_time");
                 t("send it", "send_to_claude");
+                t("play Hollow Knight on Steam", "open_app: Hollow Knight");
+                t("play my workout playlist", "play_playlist: workout");
+                t("play the playlist Road Trip on Apple Music", "play_playlist: Road Trip");
                 t("tell me a joke", "-");
 
                 foreach (string word in new[] { "Claude", "Computer" })
@@ -188,6 +201,38 @@ namespace HeyPC
             t("öffne Print", "open_app: Paint");
             t("öffne Pain", "-");
             t("öffne Discord und danach Spotify", "-");
+            t("Start the Battlefield 6 über Steam.", "open_app: Battlefield 6");
+            t("starte das Spiel Battlefield auf Steam", "open_app: Battlefield 6");
+            t("Battlefield sechs über Steam starten", "open_app: Battlefield 6");
+            t("spiel Hollow Night", "open_app: Hollow Knight");
+            t("starte Schedule 1", "open_app: Schedule I");
+            t("öffne Counter Strike 2", "open_app: Counter-Strike 2");
+            t("starte Detroit", "open_app: Detroit: Become Human");
+            t("starte Portal 3", "-");
+            t("startet Hollow Knight über Steam", "open_app: Hollow Knight");
+            t("Starteschedule 1 über Steam.", "open_app: Schedule I");
+            t("starte das Spielbattlefield 6", "open_app: Battlefield 6");
+            t("Spielhalo Knight.", "open_app: Hollow Knight");
+            t("startet morgen die Schule", "-");
+            t("spiel was Schönes", "-");
+            t("öffne Minecraft", "open_app: Minecraft Launcher");
+            t("starte Minecraft über Steam", "open_app: Minecraft Dungeons");
+            t("starte Tetris über Steam", "open_app: Tetris");
+            t("schließe Battlefield", "close_app: Battlefield 6");
+            t("öffne Steam", "-");
+            t("Spiel meine Sommer-Playlist auf Apple Music ab.", "play_playlist: Sommer");
+            t("spiele die Playlist Sommer ab", "play_playlist: Sommer");
+            t("Starte die Playliste Top Hits über Apple Musik", "play_playlist: Top Hits");
+            t("spiel Jazz auf Apple Music", "play_playlist: Jazz");
+            t("Sommer Playlist abspielen", "play_playlist: Sommer");
+            t("spiel meine Playlist", "-");
+            t("spiel die Sommer Playlist auf Spotify", "-");
+            t("spiel Musik", "media_playpause");
+            t("spiel weiter", "media_playpause");
+            Check("playlist, badly heard", "Sommer ", AppleMusic.Choose("Sommar", new[] { "Jazz", "Sommer ", "Top", "Top Hits" }) ?? "-");
+            Check("playlist, unknown", "-", AppleMusic.Choose("Party", new[] { "Jazz", "Sommer", "Top", "Top Hits" }) ?? "-");
+            Check("half downloaded games are left out", "7", TestGames().Count.ToString());
+            Check("spelling", "öffne YouTube", CommandParser.Spell("öffne Juhtjuhb"));
             t("schließe Discord", "close_app: Discord");
             t("mach Discord zu", "close_app: Discord");
             t("Lautstärke auf 50 Prozent", "volume_set: 50");
@@ -217,6 +262,8 @@ namespace HeyPC
             Func<string, string, string> compare = (whisperText, guess) => Whisper.Compare(whisperText, new HeardEventArgs { UnclearGuess = guess }, wake, parser) ?? "ignored";
             Check("one letter off", "mach lauter", compare("Mach laute.", "mach lauter"));
             Check("Whisper knows better", "öffne Discord.", compare("öffne Discord.", "öffne die Scott"));
+            Check("known command, guess far off", "öffne YouTube.", compare("öffne YouTube.", "und lässt sie knapp"));
+            Check("known command, but only a noise", "ignored", compare("öffne YouTube.", "hm der"));
             Check("another sentence", "Mach die Lampe an.", compare("Mach die Lampe an.", "mach die Musik lauter"));
             Check("two recognizers agree", "True", Whisper.Resembles("Öffne YouTube.", "öffne Jodjubel").ToString());
             Check("agree, badly heard", "True", Whisper.Resembles("öffne Discord und danach Spotify", "Öffne die Scott und danach Swardt die frei").ToString());
@@ -229,7 +276,7 @@ namespace HeyPC
         static void TestWhisper(AppIndex apps, CommandParser parser)
         {
             var config = German("Claude");
-            Whisper whisper = Whisper.Find(config);
+            Whisper whisper = Whisper.Find(config, apps);
             Out.AppendLine("== Whisper" + (whisper == null ? " is not set up, skipped" : ""));
             if (whisper == null) return;
             using (var voice = new Voice(config, apps) { ForWhisper = true })

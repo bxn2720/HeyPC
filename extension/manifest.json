@@ -23,6 +23,7 @@
     { "name": "search_in_browser", "description": "Search Google or YouTube in the browser" },
     { "name": "set_volume", "description": "Set the volume" },
     { "name": "press_media_key", "description": "Control music and videos" },
+    { "name": "play_playlist", "description": "Play a playlist in Apple Music" },
     { "name": "save_screenshot", "description": "Save a screenshot in Pictures" },
     { "name": "show_desktop", "description": "Minimize all windows" },
     { "name": "lock_pc", "description": "Lock the PC" },

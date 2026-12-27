@@ -53,6 +53,9 @@ namespace HeyPC
         /// </summary>
         public bool ForWhisper;
 
+        /// <summary>Windows has recognized the first words and waits for the rest.</summary>
+        public bool InSentence { get; private set; }
+
         public event EventHandler<HeardEventArgs> Heard;
         /// <summary>Raw recognizer results, for the self test log.</summary>
         public Action<string> Trace;
@@ -91,9 +94,11 @@ namespace HeyPC
             wakeFree.AppendDictation();
             Load("wake+free", new Grammar(wakeFree), false);
 
+            engine.SpeechHypothesized += (s, e) => InSentence = true;
             engine.SpeechRecognized += OnRecognized;
             engine.SpeechRecognitionRejected += (s, e) =>
             {
+                InSentence = false;
                 if (Trace != null) Trace(string.Format("rejected      {0:0.00}  {1}", e.Result.Confidence, e.Result.Text));
                 var heard = Unclear(e.Result);
                 rejected = rejected ?? heard;
@@ -199,6 +204,7 @@ namespace HeyPC
 
         void OnRecognized(object sender, SpeechRecognizedEventArgs e)
         {
+            InSentence = false;
             var heard = Interpret(e.Result);
             if (heard != null && Heard != null) Heard(this, heard);
         }

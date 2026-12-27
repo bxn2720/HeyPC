@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 
 namespace HeyPC
 {
-    /// <summary>All apps from the Start menu (desktop and Store apps), read from shell:AppsFolder.</summary>
+    /// <summary>All apps from the Start menu (desktop and Store apps, from shell:AppsFolder) and the installed Steam games.</summary>
     public class AppIndex
     {
         readonly Dictionary<string, string> idByName =
             new Dictionary<string, string>(StringComparer.CurrentCultureIgnoreCase);
+        readonly IDictionary<string, string> games;
 
         /// <summary>Spoken name -> possible names in the Start menu.</summary>
         static readonly Dictionary<string, string[]> Aliases =
@@ -42,9 +43,12 @@ namespace HeyPC
                 { "Fotos", new[] { "Fotos", "Photos", "Microsoft Fotos" } }
             };
 
-        public AppIndex(IDictionary<string, string> entries)
+        public AppIndex(IDictionary<string, string> entries, IDictionary<string, string> steamGames = null)
         {
-            foreach (var e in entries) idByName[e.Key] = e.Value;
+            games = steamGames ?? new Dictionary<string, string>();
+            // Many games are in the Start menu as well.
+            foreach (var e in entries)
+                if (!games.Keys.Any(g => HeyPC.Names.Same(g, e.Key))) idByName[e.Key] = e.Value;
         }
 
         /// <summary>Must run on an STA thread (the UI thread is one).</summary>
@@ -65,12 +69,17 @@ namespace HeyPC
                 }
             }
             catch (Exception) { /* the other commands still work without the list */ }
-            return new AppIndex(found);
+            return new AppIndex(found, Steam.InstalledGames());
         }
 
         public IEnumerable<string> Names
         {
-            get { return idByName.Keys.OrderBy(n => n); }
+            get { return idByName.Keys.Concat(games.Keys).Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(n => n); }
+        }
+
+        public IEnumerable<string> Games
+        {
+            get { return games.Keys.OrderBy(n => n); }
         }
 
         /// <summary>Everything one can say after "open".</summary>
@@ -78,7 +87,7 @@ namespace HeyPC
         {
             get
             {
-                return idByName.Keys
+                return Names
                     .Concat(Aliases.Keys.Where(a => Find(a) != null))
                     .Distinct(StringComparer.CurrentCultureIgnoreCase);
             }
@@ -87,7 +96,7 @@ namespace HeyPC
         public string IdOf(string name)
         {
             string id;
-            return idByName.TryGetValue(name, out id) ? id : null;
+            return games.TryGetValue(name, out id) || idByName.TryGetValue(name, out id) ? id : null;
         }
 
         /// <summary>Resolves a spoken name to the exact Start menu name, or null.</summary>
@@ -106,12 +115,13 @@ namespace HeyPC
                 if (hit != null) return idByName.Keys.First(n => string.Equals(n, hit, StringComparison.CurrentCultureIgnoreCase));
             }
 
-            if (spoken.Length < 4) return null;
-            // Whole words only, and only when it is unambiguous.
-            var partial = idByName.Keys
-                .Where(n => Regex.IsMatch(n, @"\b" + Regex.Escape(spoken) + @"\b", RegexOptions.IgnoreCase))
-                .ToList();
-            return partial.Count == 1 ? partial[0] : null;
+            // Apps first: "Minecraft" is the app, although there may be a game called "Minecraft Dungeons".
+            return HeyPC.Names.Find(spoken, idByName.Keys) ?? FindGame(spoken);
+        }
+
+        public string FindGame(string spoken)
+        {
+            return HeyPC.Names.Find(spoken, games.Keys);
         }
     }
 }

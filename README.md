@@ -15,7 +15,7 @@ You need Windows 10 or 11, a microphone, and the English (US) or German language
 
 `HeyPC.exe` is not signed, so Windows may warn you the first time. If you would rather build it yourself, download the repo (**Code → Download ZIP**), unpack it and double-click `build.cmd`. It uses the compiler that ships with Windows.
 
-You can also say just "Claude", wait for the sound, and speak your command within 8 seconds. Glowing waves at the top of your main screen show that HeyPC is listening, working or speaking. When minimized, HeyPC keeps listening next to the clock. Closing the window ends it.
+You can also say just "Claude", wait for the sound, and speak your command within 5 seconds. Glowing waves at the top of your main screen show that HeyPC is listening, working or speaking. The window shows a transcript of everything you said and what happened, plus all commands and the settings. Minimized, HeyPC keeps listening. Closing the window ends it.
 
 The app follows your Windows language. You can switch between English and German in the settings.
 
@@ -26,6 +26,8 @@ These work offline and without an account:
 | English | German | What happens |
 |---|---|---|
 | open / close *app* | öffne / schließe *App* | Any app in your Start menu |
+| start *game* on Steam, play *game* | starte *Spiel* über Steam, spiel *Spiel* | Any installed Steam game |
+| play my *name* playlist on Apple Music | spiel meine *Name*-Playlist auf Apple Music ab | One of your playlists in the Apple Music app |
 | open Downloads, Documents, Pictures … | öffne Downloads, Dokumente, Bilder … | Opens the folder |
 | open YouTube, GitHub, Netflix … | öffne YouTube, GitHub, Netflix … | Opens the website |
 | search for … / search YouTube for … | suche nach … / suche auf YouTube nach … | Searches in the browser |
@@ -56,7 +58,7 @@ Anything that is not in the table goes to your normal [Claude desktop app](https
 
 1. You say "Claude, which five files in my downloads are the largest?"
 2. HeyPC opens a new chat in the Claude app with your sentence filled in.
-3. You say "**send it**" or press Enter. The Claude app does not send it by itself.
+3. You press Enter or say "**Claude, send it**". The Claude app does not send it by itself.
 4. Claude uses the HeyPC extension to do it on your PC, answers in the chat, and HeyPC reads you the result aloud.
 
 **Set up the extension once:** in HeyPC, open **Settings → Connect to the Claude app**. It shows you `HeyPC.mcpb`. In the Claude app, go to **Settings → Desktop app → Extensions** (not "Plugins", which only takes ZIP files) and drag the file in, or choose **Advanced settings → Install Extension**. In older versions, the page is under **Settings → Extensions**. The Claude app may ask before it uses a tool for the first time.
@@ -93,6 +95,8 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 - Without Whisper, free speech is often misunderstood.
 - Tested mostly with synthetic voices. Feedback with real voices and microphones is welcome.
 - Whisper has only been tested with German sentences.
+- Unusual game names are not always understood. Whisper helps a lot here.
+- Playlists work with the Apple Music app for Windows only. HeyPC presses its buttons, so an update of that app can break this.
 - Loud music or videos interfere with recognition.
 
 ## Development
@@ -109,14 +113,16 @@ The self test lets the Windows voices speak commands into audio files and sends 
 | `src/Voice.cs` | Wake word and speech recognition |
 | `src/Whisper.cs` | Better recognition of free speech |
 | `src/Commands.cs` | Built-in commands in both languages |
-| `src/AppIndex.cs` | Finds installed apps |
+| `src/AppIndex.cs`, `src/Steam.cs` | Finds installed apps and Steam games |
+| `src/Names.cs` | Finds the name that was meant |
+| `src/AppleMusic.cs` | Plays playlists in the Apple Music app |
 | `src/ClaudeApp.cs` | Hands sentences to the Claude app |
 | `src/McpServer.cs`, `extension/` | Extension for the Claude app (`HeyPC.exe --mcp`) |
 | `src/ReadAloud.cs` | Brings answers from the chat to the window that reads them |
 | `src/Brain.cs` | Requests to the Claude API |
 | `src/Executor.cs` | Carries out actions |
 | `src/Waves.cs`, `src/Chime.cs` | Waves at the top of the screen and the sound after the wake word |
-| `src/MainForm.cs`, `src/Dialogs.cs`, `src/L.cs` | User interface and languages |
+| `src/MainForm.cs`, `src/Ui.cs`, `src/Dialogs.cs`, `src/L.cs` | User interface and languages |
 
 Ideas and pull requests are welcome.
 

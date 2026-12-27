@@ -22,24 +22,29 @@ namespace HeyPC
 
         readonly string exe, model, language, prompt;
 
-        Whisper(string exe, string model, Config config)
+        Whisper(string exe, string model, Config config, AppIndex apps)
         {
             this.exe = exe;
             this.model = model;
             language = config.Culture.Split('-')[0];
             // Words Whisper should expect. It also makes it spell the wake word the way we do.
             string wake = config.WakeWord.Replace("\"", "").Replace("\\", "");
-            prompt = wake + L.T(", open YouTube. ", ", öffne YouTube. ") + wake + L.T(", search for Minecraft.", ", suche nach Minecraft.") + " Discord, Spotify, Steam, Chrome, GitHub, PowerShell.";
+            prompt = wake + L.T(", open YouTube. ", ", öffne YouTube. ") + wake + L.T(", search for Minecraft.", ", suche nach Minecraft.") + " Discord, Spotify, Steam, Chrome, GitHub, PowerShell, Apple Music, Playlist.";
+            // Names of games are hard to spell. Whisper reads only the last 200 tokens or so, hence the limit.
+            string games = "";
+            foreach (string game in apps.Games)
+                if (games.Length + game.Length < 400) games += (games.Length > 0 ? ", " : " ") + Regex.Replace(game, "[\"\\\\]", "");
+            if (games.Length > 0) prompt = games.TrimStart() + ". " + prompt;
         }
 
         /// <summary>Returns null when Whisper is not set up.</summary>
-        public static Whisper Find(Config config)
+        public static Whisper Find(Config config, AppIndex apps)
         {
             string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "whisper");
             string exe = Path.Combine(dir, "whisper-cli.exe");
             if (!File.Exists(exe)) return null;
             string model = Directory.GetFiles(dir, "ggml-*.bin").OrderBy(f => f).FirstOrDefault();
-            return model == null ? null : new Whisper(exe, model, config);
+            return model == null ? null : new Whisper(exe, model, config, apps);
         }
 
         /// <summary>Known commands run at once. Whisper is for what Windows is bad at: free speech.</summary>
@@ -69,7 +74,8 @@ namespace HeyPC
                 text = rest;
             }
             else if (heard.AudioHasWakeWord) text = CutWakeWord(text, wakeWords, guess);
-            if (heard.UnclearGuess != null && !Resembles(text, guess)) return null;
+            // A known command may sound quite different to Windows, but there must have been about as much speech.
+            if (heard.UnclearGuess != null && !Resembles(text, guess) && (parser.Parse(text) == null || guess.Length < 8 || guess.Length * 2 < text.Length)) return null;
             // "mach laute" is no command, but Windows heard "mach lauter".
             Command known = parser.Parse(text) == null ? parser.Parse(guess) : null;
             return known != null && !known.HasFreeText && Resembles(text, guess, 0.8) ? guess : text;
