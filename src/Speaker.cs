@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Media.SpeechSynthesis;
 using Windows.Storage.Streams;
@@ -12,8 +13,8 @@ using Windows.Storage.Streams;
 namespace HeyPC
 {
     /// <summary>
-    /// Speaks texts one after the other, with the voices from the Windows settings. Those are more than the
-    /// ones System.Speech knows, which stays as a replacement in case they do not work.
+    /// Speaks texts one after the other, with the natural voices if they are set up, otherwise with those from
+    /// the Windows settings. System.Speech knows fewer and stays as a replacement in case they do not work.
     /// </summary>
     class Speaker : IDisposable
     {
@@ -21,7 +22,7 @@ namespace HeyPC
 
         class Item
         {
-            public string Text, Voice;
+            public string Text, Voice, Culture;
             public double Rate;
             public readonly ManualResetEvent Stop = new ManualResetEvent(false);
         }
@@ -33,7 +34,7 @@ namespace HeyPC
         Item current;
         volatile bool closed;
 
-        /// <summary>Name of the voice, or "" for the one that fits the language.</summary>
+        /// <summary>Name of the voice, or "" for the best one that fits the language.</summary>
         public string Voice = "";
         /// <summary>1 is normal speed.</summary>
         public double Rate = 1;
@@ -51,12 +52,30 @@ namespace HeyPC
             get { lock (waiting) return current != null || waiting.Count > 0; }
         }
 
-        public object Say(string text)
+        /// <summary>What is being spoken right now, or "".</summary>
+        public string Now
         {
-            var item = new Item { Text = text, Voice = Voice, Rate = Rate };
+            get { lock (waiting) return current == null ? "" : current.Text; }
+        }
+
+        /// <param name="language">Code of a foreign language, or "" for the own one.</param>
+        public object Say(string text, string language = "")
+        {
+            var item = new Item { Text = text, Voice = Voice, Rate = Rate, Culture = language.Length > 0 ? language : culture };
             lock (waiting) waiting.Enqueue(item);
             work.Set();
             return item;
+        }
+
+        /// <summary>Whether there is a voice that can pronounce this language.</summary>
+        public bool CanSay(string language)
+        {
+            return UsesNatural(Voice, language) || Voices(language).Count > 0;
+        }
+
+        static bool UsesNatural(string voice, string culture)
+        {
+            return NaturalVoice.Installed && (string.IsNullOrEmpty(voice) || NaturalVoice.Is(voice)) && NaturalVoice.Speaks(culture);
         }
 
         public void Stop(object said)
@@ -82,12 +101,15 @@ namespace HeyPC
 
         void Work()
         {
+            // Ahead of time, so that the first answer does not have to wait for it.
+            if (UsesNatural(Voice, culture))
+                try { NaturalVoice.Load(); } catch (Exception) { /* then a Windows voice speaks */ }
             while (!closed)
             {
                 Item item;
                 lock (waiting) item = current = waiting.Count > 0 ? waiting.Dequeue() : null;
                 if (item == null) { work.WaitOne(); continue; }
-                try { if (!item.Stop.WaitOne(0)) Play(Make(item.Text, item.Voice, item.Rate, culture), item.Stop); }
+                try { Perform(item); }
                 catch (Exception) { /* no voice or no sound device: it is in the transcript too */ }
                 lock (waiting) current = null;
                 if (Finished != null && !closed)
@@ -95,6 +117,29 @@ namespace HeyPC
                     if (ui != null) ui.Post(x => Finished(x), item);
                     else Finished(item);
                 }
+            }
+        }
+
+        static void Perform(Item item)
+        {
+            Func<string, byte[]> make = text => Make(text, item.Voice, item.Rate, item.Culture);
+            if (!UsesNatural(item.Voice, item.Culture))
+            {
+                if (!item.Stop.WaitOne(0)) Play(make(item.Text), item.Stop);
+                return;
+            }
+            // While one sentence is heard, the next one is made.
+            List<string> parts = NaturalVoice.Parts(item.Text);
+            Task<byte[]> next = Task.Run(() => make(parts[0]));
+            for (int i = 0; i < parts.Count && !item.Stop.WaitOne(0); i++)
+            {
+                byte[] wav = next.Result;
+                if (i + 1 < parts.Count)
+                {
+                    string following = parts[i + 1];
+                    next = Task.Run(() => make(following));
+                }
+                if (!item.Stop.WaitOne(0)) Play(wav, item.Stop);
             }
         }
 
@@ -120,6 +165,9 @@ namespace HeyPC
 
         public static byte[] Make(string text, string voice, double rate, string culture)
         {
+            if (UsesNatural(voice, culture))
+                try { return NaturalVoice.Make(text, voice, rate, culture); }
+                catch (Exception) { /* then a Windows voice speaks */ }
             try { return Modern.Make(text, voice, rate, culture); }
             catch (Exception)
             {
@@ -137,7 +185,7 @@ namespace HeyPC
             }
         }
 
-        /// <summary>Names of the installed voices for a language.</summary>
+        /// <summary>Names of the Windows voices for a language.</summary>
         public static List<string> Voices(string culture)
         {
             try { return Modern.Voices(culture); }

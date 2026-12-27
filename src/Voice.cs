@@ -19,6 +19,8 @@ namespace HeyPC
         /// <summary>The phrase as a WAV file, for Whisper. Null when Whisper is not used.</summary>
         public byte[] Audio;
         public double Seconds;
+        /// <summary>About when the phrase began.</summary>
+        public DateTime Started = DateTime.Now;
         /// <summary>The recording starts with the wake word.</summary>
         public bool AudioHasWakeWord;
         /// <summary>Windows is not sure about the wake word: only counts if Whisper hears it too.</summary>
@@ -121,7 +123,7 @@ namespace HeyPC
                 if (Trace != null) Trace(string.Format("rejected      {0:0.00}  {1}", e.Result.Confidence, e.Result.Text));
                 var heard = Unclear(e.Result);
                 rejected = rejected ?? heard;
-                if (heard != null && Heard != null) Heard(this, heard);
+                Report(heard, e.Result);
                 SentenceOver();
             };
             engine.AudioLevelUpdated += (s, e) => { if (Level != null) Level(this, e.AudioLevel); };
@@ -226,8 +228,16 @@ namespace HeyPC
         {
             InSentence = false;
             var heard = Interpret(e.Result);
-            if (heard != null && Heard != null) Heard(this, heard);
+            Report(heard, e.Result);
             SentenceOver();
+        }
+
+        void Report(HeardEventArgs heard, RecognitionResult r)
+        {
+            if (heard == null || Heard == null) return;
+            // Windows reports it at least half a second after the last word.
+            if (r.Audio != null) heard.Started = DateTime.Now - r.Audio.Duration - TimeSpan.FromSeconds(0.5);
+            Heard(this, heard);
         }
 
         /// <summary>After Heard, so that whoever listens already knows how it goes on.</summary>

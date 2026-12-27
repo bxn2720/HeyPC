@@ -24,6 +24,11 @@ namespace HeyPC
         public string Voice { get; set; }
         /// <summary>How fast it speaks: 1 is normal.</summary>
         public double VoiceSpeed { get; set; }
+        /// <summary>Who translates: Translator.MyMemory, DeepL or Google.</summary>
+        public string TranslateWith { get; set; }
+        /// <summary>The user's own keys for these two, encrypted like the one for Claude.</summary>
+        public string DeepLKeyProtected { get; set; }
+        public string GoogleKeyProtected { get; set; }
         /// <summary>0..1 - higher means fewer false activations, but you have to speak more clearly.</summary>
         public double MinConfidence { get; set; }
         /// <summary>Claude API key, encrypted for the current Windows user (DPAPI).</summary>
@@ -38,6 +43,8 @@ namespace HeyPC
             SpeakReplies = true;
             Voice = "";
             VoiceSpeed = 1;
+            TranslateWith = Translator.MyMemory;
+            DeepLKeyProtected = GoogleKeyProtected = "";
             MinConfidence = 0.55;
             ApiKeyProtected = "";
         }
@@ -106,22 +113,38 @@ namespace HeyPC
 
         public void SetApiKey(string key)
         {
-            ApiKeyProtected = string.IsNullOrWhiteSpace(key) ? "" : Convert.ToBase64String(
+            ApiKeyProtected = Protect(key);
+        }
+
+        static string Protect(string key)
+        {
+            return string.IsNullOrWhiteSpace(key) ? "" : Convert.ToBase64String(
                 ProtectedData.Protect(Encoding.UTF8.GetBytes(key.Trim()), null, DataProtectionScope.CurrentUser));
+        }
+
+        static string Unprotect(string stored)
+        {
+            if (string.IsNullOrEmpty(stored)) return "";
+            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(stored), null, DataProtectionScope.CurrentUser)); }
+            catch (Exception) { return ""; /* copied from another user or PC */ }
+        }
+
+        /// <param name="service">Translator.DeepL or Translator.Google.</param>
+        public string GetKey(string service)
+        {
+            return Unprotect(service == Translator.DeepL ? DeepLKeyProtected : service == Translator.Google ? GoogleKeyProtected : "");
+        }
+
+        public void SetKey(string service, string key)
+        {
+            if (service == Translator.DeepL) DeepLKeyProtected = Protect(key);
+            if (service == Translator.Google) GoogleKeyProtected = Protect(key);
         }
 
         public string GetApiKey()
         {
-            if (!string.IsNullOrEmpty(ApiKeyProtected))
-            {
-                try
-                {
-                    return Encoding.UTF8.GetString(ProtectedData.Unprotect(
-                        Convert.FromBase64String(ApiKeyProtected), null, DataProtectionScope.CurrentUser));
-                }
-                catch (Exception) { /* copied from another user or PC */ }
-            }
-            return Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") ?? "";
+            string key = Unprotect(ApiKeyProtected);
+            return key.Length > 0 ? key : Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") ?? "";
         }
     }
 }

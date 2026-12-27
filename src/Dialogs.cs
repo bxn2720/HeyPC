@@ -106,6 +106,7 @@ namespace HeyPC
             var speak = new CheckBox { Text = L.T("Read answers aloud", "Antworten vorlesen"), Checked = config.SpeakReplies, AutoSize = true };
             t.Controls.Add(speak);
             var voices = new List<string> { "" };
+            if (NaturalVoice.Installed) voices.AddRange(NaturalVoice.Names);
             voices.AddRange(Speaker.Voices(config.Culture));
             Func<string, ComboBox> list = label =>
             {
@@ -116,7 +117,7 @@ namespace HeyPC
             };
             var voice = list(L.T("Voice", "Stimme"));
             voice.Items.Add(L.T("Automatic", "Automatisch"));
-            foreach (string name in voices.Skip(1)) voice.Items.Add(name.Replace("Microsoft ", ""));
+            foreach (string name in voices.Skip(1)) voice.Items.Add(NaturalVoice.Is(name) ? NaturalVoice.Label(name) : name.Replace("Microsoft ", "") + " (Windows)");
             voice.SelectedIndex = Math.Max(0, voices.IndexOf(config.Voice ?? ""));
             var speeds = new[] { 0.8, 1, 1.25, 1.5 };
             var speed = list(L.T("Speed", "Tempo"));
@@ -124,21 +125,52 @@ namespace HeyPC
             speed.SelectedIndex = Math.Max(0, Array.FindLastIndex(speeds, s => s <= config.VoiceSpeed + 0.01));
             var tryIt = Theme.Button(L.T("Listen", "Anhören"));
             tryIt.Click += (s, e) => listen(voices[voice.SelectedIndex], speeds[speed.SelectedIndex]);
-            var more = Theme.Button(L.T("More voices …", "Weitere Stimmen …"));
+            var more = Theme.Button(L.T("More Windows voices …", "Weitere Windows-Stimmen …"));
             more.Click += (s, e) => System.Diagnostics.Process.Start("ms-settings:speech");
+            string setup = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "setup-voices.cmd");
+            var natural = Theme.Button(NaturalVoice.Installed ? L.T("Get the wake word model (18 MB) …", "Modell fürs Aktivierungswort laden (18 MB) …") : L.T("Get natural voices (180 MB) …", "Natürliche Stimmen laden (180 MB) …"));
+            natural.Click += (s, e) => System.Diagnostics.Process.Start(setup);
             var voiceButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
             voiceButtons.Controls.Add(tryIt);
+            if (!(NaturalVoice.Installed && WakeSpotter.Installed) && System.IO.File.Exists(setup)) voiceButtons.Controls.Add(natural);
             voiceButtons.Controls.Add(more);
             t.Controls.Add(voiceButtons);
-            t.Controls.Add(Help(L.T("More voices come from Windows: add them there under “Manage voices”, then restart HeyPC.", "Weitere Stimmen kommen von Windows: Füge sie dort unter „Stimmen verwalten“ hinzu und starte HeyPC neu.")));
+            t.Controls.Add(Help(NaturalVoice.Installed
+                ? L.T("The natural voices are made by an AI on this PC, nothing is sent anywhere.", "Die natürlichen Stimmen erzeugt eine KI auf diesem PC, nichts wird verschickt.")
+                : L.T("Run setup-voices.cmd once for voices that sound natural. Restart HeyPC after adding voices.", "Für Stimmen, die natürlich klingen, starte einmal setup-voices.cmd. Starte HeyPC neu, wenn du Stimmen hinzugefügt hast.")));
             t.Controls.Add(new Label { Text = L.T("Language", "Sprache"), AutoSize = true, Margin = new Padding(0, 10, 0, 2) });
             var language = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel, ForeColor = Theme.Text, Width = 200, AccessibleName = L.T("Language", "Sprache") };
             language.Items.AddRange(new object[] { "English", "Deutsch" });
             language.SelectedIndex = config.Culture.StartsWith("de") ? 1 : 0;
-            // Scrolling the page must not change the language or the slider.
-            foreach (Control c in new Control[] { language, sensitivity, voice, speed })
-                c.MouseWheel += (s, e) => ((HandledMouseEventArgs)e).Handled = true;
             t.Controls.Add(language);
+
+            Title(t, L.T("Translating", "Übersetzen"));
+            var services = new[] { Translator.MyMemory, Translator.DeepL, Translator.Google };
+            var service = list(L.T("Service", "Dienst"));
+            service.Items.AddRange(new object[] { L.T("MyMemory (free, no account)", "MyMemory (kostenlos, ohne Konto)"), L.T("DeepL (own key)", "DeepL (eigener Schlüssel)"), L.T("Google (own key)", "Google (eigener Schlüssel)") });
+            var serviceKey = Field(t, L.T("Key for DeepL or Google", "Schlüssel für DeepL oder Google"), "", "");
+            serviceKey.UseSystemPasswordChar = true;
+            var serviceHelp = (Label)t.Controls[t.Controls.Count - 1];
+            var removeServiceKey = new CheckBox { Text = L.T("Delete the stored key", "Gespeicherten Schlüssel löschen"), AutoSize = true };
+            t.Controls.Add(removeServiceKey);
+            Action showService = () =>
+            {
+                string chosen = services[service.SelectedIndex];
+                bool stored = config.GetKey(chosen).Length > 0;
+                serviceKey.Enabled = chosen != Translator.MyMemory;
+                serviceKey.Clear();
+                removeServiceKey.Checked = false;
+                removeServiceKey.Visible = stored;
+                serviceHelp.Text = chosen == Translator.MyMemory ? L.T("Only the words to translate go to MyMemory, which keeps them. So translate nothing private. Up to 5000 characters a day.", "Nur der Text zum Übersetzen geht an MyMemory. Der Dienst speichert ihn, also übersetze nichts Privates. Bis zu 5000 Zeichen am Tag.")
+                    : stored ? L.T("A key is stored. Leave this empty to keep it.", "Ein Schlüssel ist gespeichert. Lass das Feld leer, um ihn zu behalten.")
+                    : chosen == Translator.DeepL ? L.T("You find it in your DeepL API account. Stored encrypted on this PC. Without a key, MyMemory translates.", "Du findest ihn in deinem Konto für die DeepL-API. Er wird verschlüsselt auf diesem PC gespeichert. Ohne Schlüssel übersetzt MyMemory.")
+                    : L.T("From Google Cloud, with the Cloud Translation API turned on. Stored encrypted on this PC. Without a key, MyMemory translates.", "Aus Google Cloud, mit eingeschalteter Cloud Translation API. Er wird verschlüsselt auf diesem PC gespeichert. Ohne Schlüssel übersetzt MyMemory.");
+            };
+            service.SelectedIndexChanged += (s, e) => showService();
+            service.SelectedIndex = Math.Max(0, Array.IndexOf(services, config.TranslateWith));
+            // Scrolling the page must not change the language or the slider.
+            foreach (Control c in new Control[] { language, sensitivity, voice, speed, service })
+                c.MouseWheel += (s, e) => ((HandledMouseEventArgs)e).Handled = true;
 
             Title(t, L.T("Free-form commands", "Freie Befehle"));
             var useApp = new RadioButton { Text = L.T("Through the Claude app (no API key)", "Über die Claude-App (ohne API-Key)"), AutoSize = true, Checked = !config.UseApi };
@@ -183,6 +215,10 @@ namespace HeyPC
                 config.SpeakReplies = speak.Checked;
                 config.Voice = voices[voice.SelectedIndex];
                 config.VoiceSpeed = speeds[speed.SelectedIndex];
+                config.TranslateWith = services[service.SelectedIndex];
+                if (removeServiceKey.Checked) config.SetKey(config.TranslateWith, "");
+                if (serviceKey.Text.Trim().Length > 0) config.SetKey(config.TranslateWith, serviceKey.Text);
+                showService();
                 if (removeKey.Checked) config.SetApiKey("");
                 if (key.Text.Trim().Length > 0) config.SetApiKey(key.Text);
                 key.Clear();

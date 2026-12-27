@@ -20,9 +20,12 @@ namespace HeyPC
         readonly CommandParser parser;
         readonly Executor executor;
         readonly Brain brain;
+        readonly Translator translator;
+        readonly People people = new People();
         readonly ClaudeApp claudeApp = new ClaudeApp();
         readonly Speaker speaker;
         readonly Timer awakeTimer = new Timer { Interval = AwakeSeconds * 1000 };
+        readonly Timer microphoneTimer = new Timer { Interval = 2000 };
 
         readonly Orb orb = new Orb { Size = new Size(60, 60), Margin = new Padding(0, 0, 14, 0) };
         readonly Label status = new Label { Dock = DockStyle.Top, Height = 28, AutoEllipsis = true, Font = new Font("Segoe UI Semibold", 14f), ForeColor = Theme.Text, UseMnemonic = false };
@@ -40,7 +43,15 @@ namespace HeyPC
         Whisper whisper;
         bool micOn = true, busy, checking, noticed, checkingNoticed, quitting;
         int moreTime;
-        DateTime ignoreUntil = DateTime.MinValue;
+        DateTime ignoreUntil = DateTime.MinValue, obeyedAt = DateTime.MinValue, wokenAt = DateTime.MinValue, nextRestart = DateTime.MinValue;
+
+        // The wake word model, next to the recognizer of Windows. Whoever understands a sentence first gets it.
+        WakeListener listener;
+        Microphone microphone;
+        string device;
+        bool spotted, transcribing;
+        int sentence;
+        HeardEventArgs fromWindows; // what Windows made of the sentence that Whisper is listening to
         object reading;
 
         public MainForm()
@@ -51,12 +62,14 @@ namespace HeyPC
             parser = new CommandParser(apps);
             executor = new Executor(apps);
             brain = new Brain(config, apps);
-            waves = new Waves(() => busy || checkingNoticed ? WaveState.Thinking
-                : noticed || voice != null && voice.Awake ? WaveState.Listening
+            translator = new Translator(config);
+            waves = new Waves(() => busy || transcribing || checkingNoticed ? WaveState.Thinking
+                : noticed || spotted || voice != null && voice.Awake ? WaveState.Listening
                 : speaker.Speaking ? WaveState.Speaking : WaveState.Off);
             BuildUi();
 
             awakeTimer.Tick += (s, e) => NothingSaid();
+            microphoneTimer.Tick += (s, e) => CheckMicrophone();
             speaker.Finished += said =>
             {
                 ignoreUntil = DateTime.Now.AddMilliseconds(400);
@@ -74,6 +87,9 @@ namespace HeyPC
                 StartVoice();
                 log.Add(Bubble.Note, "HeyPC", whisper != null ? L.T("Accurate recognition of free speech (Whisper) is on.", "Genaue Erkennung für freie Sätze (Whisper) ist an.")
                     : L.T("For better recognition of free speech, run setup-whisper.cmd once.", "Für bessere Erkennung freier Sätze starte einmal setup-whisper.cmd."));
+                log.Add(Bubble.Note, "HeyPC", listener != null ? L.T("The wake word model is on.", "Das Modell für das Aktivierungswort ist an.")
+                    : L.T("To be heard over music and in the middle of a sentence, run setup-voices.cmd once.", "Damit ich dich auch bei Musik und mitten im Satz höre, starte einmal setup-voices.cmd."));
+                microphoneTimer.Start();
             };
         }
 
@@ -183,6 +199,8 @@ namespace HeyPC
                 if (busy && !quitting) { e.Cancel = true; return; }
                 tray.Visible = false;
                 waves.Dispose();
+                microphoneTimer.Stop();
+                StopListener();
                 if (voice != null) voice.Dispose();
                 speaker.Dispose();
             };
@@ -215,6 +233,7 @@ namespace HeyPC
             part(L.T("Apps, folders, websites", "Apps, Ordner, Webseiten"), L.T("open / close Spotify\nopen Spotify and Discord · open Spotify and play my Party playlist\nopen Downloads\nopen YouTube", "öffne / schließe Spotify\nöffne Spotify und Discord · öffne Spotify und spiel meine Party-Playlist\nöffne Downloads\nöffne YouTube"));
             part(L.T("Pause", "Pause"), L.T("pause · continue: the video in front, otherwise the music\npause the video · pause the music · pause Spotify", "Pause · weiter: das Video im Vordergrund, sonst die Musik\npausiere das Video · halte die Musik an · pausiere Spotify"));
             part(L.T("Music", "Musik"), L.T("play Yellow Submarine by The Beatles on Spotify\nplay my Party playlist on Spotify · on Apple Music\nplay my Party playlist on shuffle · shuffle on / off\nnext song · previous song\nlouder · quieter · mute · volume to 50 percent", "spiel Yellow Submarine von den Beatles auf Spotify\nspiel meine Party-Playlist auf Spotify · auf Apple Music\nspiel meine Party-Playlist auf Shuffle · Shuffle an / aus\nnächstes Lied · vorheriges Lied\nlauter · leiser · stumm · Lautstärke auf 50 Prozent"));
+            part(L.T("Ask", "Fragen"), L.T("what is the square root of 16 · 20 plus 50 · 15 percent of 80\nwhat is hello in German · translate good morning into Spanish\nwhen was Albert Einstein born · how old is … · who is … (from Wikipedia)\nThe answer appears below the waves.", "was ist die Wurzel aus 16 · 20 plus 50 · 15 Prozent von 80\nwas heißt Hallo auf Englisch · übersetze Guten Morgen ins Spanische\nwann ist Albert Einstein geboren · wie alt ist … · wer ist … (aus Wikipedia)\nDie Antwort erscheint unter den Wellen."));
             part(L.T("Search and type", "Suchen und schreiben"), L.T("search for pizza recipes\nsearch YouTube for cats\ntype Hello world", "suche nach Pizzarezepten\nsuche auf YouTube nach Katzen\nschreibe Hallo Welt"));
             part("Discord", L.T("write Alex on Discord: I am on my way\nThen press Enter there or say “" + w + ", send it”.", "schreib Alex auf Discord: bin gleich da\nDann drück dort Enter oder sag „" + w + ", absenden“."));
             part("PC", L.T("take a screenshot · show the desktop · lock the PC\nwhat time is it · what day is it\nshut down / restart the computer (asks first)", "mach einen Screenshot · zeig den Desktop · sperre den PC\nwie spät ist es · welcher Tag ist heute\nPC herunterfahren / neu starten (fragt vorher)"));
@@ -261,9 +280,11 @@ namespace HeyPC
 
         void StartVoice()
         {
+            StopListener();
             if (voice != null) { voice.Dispose(); voice = null; }
             noticed = false;
             whisper = Whisper.Find(config, apps);
+            device = Microphone.DefaultDevice();
             if (micOn)
             {
                 try
@@ -273,6 +294,7 @@ namespace HeyPC
                     voice.NoticedChanged += OnNoticed;
                     voice.Level += (s, level) => { orb.Level = level; waves.Level = level; };
                     voice.ListenToMicrophone();
+                    StartListener();
                 }
                 catch (Exception e)
                 {
@@ -282,6 +304,48 @@ namespace HeyPC
                 }
             }
             Sleep();
+        }
+
+        void StartListener()
+        {
+            if (!WakeSpotter.Installed) return;
+            try
+            {
+                var l = listener = new WakeListener(new[] { config.WakeWord }, WakeSpotter.Threshold);
+                Action<Action> onUi = what =>
+                {
+                    try { BeginInvoke(new Action(() => { if (l == listener) what(); })); }
+                    catch (InvalidOperationException) { /* the window is closing */ }
+                };
+                l.Spotted += () => onUi(OnSpotted);
+                l.OnlyWakeWord += () => onUi(() => { if (!busy && !transcribing) WakeUp(); });
+                l.Said += (wav, seconds, withWord) => onUi(() => OnSaid(wav, seconds, withWord));
+                microphone = new Microphone(l.Feed);
+            }
+            catch (Exception) { StopListener(); /* Windows listens alone, for example to a wake word the model cannot spell */ }
+        }
+
+        void StopListener()
+        {
+            sentence++;
+            spotted = transcribing = false;
+            fromWindows = null;
+            var m = microphone;
+            var l = listener;
+            microphone = null;
+            listener = null;
+            if (m != null) m.Dispose();
+            if (l != null) l.Dispose();
+        }
+
+        /// <summary>Starts again when Windows has another default microphone, such as a headset, or when no sound arrives.</summary>
+        void CheckMicrophone()
+        {
+            if (!micOn || busy || transcribing || spotted || noticed || checking || voice == null || voice.Awake || speaker.Speaking) return;
+            bool silent = microphone != null && (DateTime.Now - microphone.LastSound).TotalSeconds > 4 && DateTime.Now > nextRestart;
+            if (!silent && Microphone.DefaultDevice() == device) return;
+            if (silent) nextRestart = DateTime.Now.AddSeconds(30);
+            StartVoice();
         }
 
         void ToggleMic()
@@ -301,16 +365,91 @@ namespace HeyPC
         {
             bool before = noticed;
             noticed = voice != null && voice.Noticed && !Deaf;
-            if (noticed) SetStatus(L.T("Yes? I am listening.", "Ja? Ich höre."), L.T("Just go on talking.", "Sprich einfach weiter."), Theme.Accent);
-            else if (before && !busy && !checkingNoticed && (voice == null || !voice.Awake)) Sleep();
+            if (noticed)
+            {
+                waves.HideCard();
+                SetStatus(L.T("Yes? I am listening.", "Ja? Ich höre."), L.T("Just go on talking.", "Sprich einfach weiter."), Theme.Accent);
+            }
+            else if (before && !busy && !checkingNoticed && !spotted && !transcribing && (voice == null || !voice.Awake)) Sleep();
+        }
+
+        /// <summary>The model has heard the wake word. That also stops what HeyPC is saying.</summary>
+        void OnSpotted()
+        {
+            string rest;
+            bool ourselves = speaker.Speaking && speaker.Now.Split(' ', '-').Any(w => Voice.StripWakeWord(config.AllWakeWords(), w.Trim('"', '„', '“', '(', ')'), out rest));
+            if (busy || transcribing || ourselves)
+            {
+                listener.Cancel();
+                return;
+            }
+            speaker.StopAll();
+            spotted = true;
+            fromWindows = null;
+            waves.HideCard();
+            SetStatus(L.T("Yes? I am listening.", "Ja? Ich höre."), L.T("Just go on talking.", "Sprich einfach weiter."), Theme.Accent);
+        }
+
+        /// <summary>A sentence after the wake word is over, and Windows has not understood it already.</summary>
+        async void OnSaid(byte[] wav, double seconds, bool withWord)
+        {
+            if (busy || transcribing || voice == null || !withWord && !voice.Awake) return;
+            if (whisper == null)
+            {
+                if (withWord) WakeUp();
+                return;
+            }
+            int mine = ++sentence;
+            transcribing = true;
+            awakeTimer.Stop();
+            SetStatus(L.T("One moment …", "Einen Moment …"), L.T("Listening more closely.", "Ich höre genauer hin."), Theme.Busy);
+            string text = "";
+            try { text = await Task.Run(() => whisper.Transcribe(wav, seconds)); }
+            catch (Exception e) { log.Add(Bubble.Error, "HeyPC", e.Message); }
+            if (mine != sentence) return; // Windows was faster, or the microphone is off
+            transcribing = spotted = false;
+
+            HeardEventArgs windows = fromWindows;
+            fromWindows = null;
+            if (withWord)
+            {
+                List<string> words = config.AllWakeWords();
+                string rest = Whisper.AfterWakeWord(words, text, parser);
+                if (rest == null && windows != null && windows.AudioHasWakeWord) rest = Whisper.Compare(text, windows, words, parser);
+                if (rest == null) { Sleep(); return; } // it only sounded like the wake word
+                if (rest.Length == 0) { WakeUp(); return; }
+                text = rest;
+            }
+            else if (text.Length == 0)
+            {
+                // Only a noise: go on waiting, but not forever.
+                if (moreTime <= 0) { NothingSaid(); return; }
+                moreTime = 0;
+                listener.WaitForSentence();
+                awakeTimer.Interval = 3000;
+                awakeTimer.Start();
+                SetStatus(L.T("Yes? I am listening.", "Ja? Ich höre."), L.T("Say your command now.", "Sag jetzt deinen Befehl."), Theme.Accent);
+                return;
+            }
+            if (windows != null) text = Whisper.Compare(text, new HeardEventArgs { Text = windows.UnclearGuess ?? windows.Text }, config.AllWakeWords(), parser);
+            Obey(text, windows == null ? null : windows.Alternatives);
         }
 
         void OnHeard(object sender, HeardEventArgs e)
         {
-            if (Deaf) return;
+            // A sentence that began before the last command was carried out is that command.
+            if (Deaf || e.Started < obeyedAt) return;
             if (e.WakeOnly)
             {
-                WakeUp();
+                if (!transcribing && DateTime.Now > wokenAt.AddSeconds(1.5)) WakeUp();
+                return;
+            }
+            bool sure = !e.CheckWakeWord && e.UnclearGuess == null && !Whisper.ShouldHear(e, parser);
+            if (!sure && whisper != null && (transcribing || listener != null && listener.InSentence))
+            {
+                // Both have heard it. Whisper gets the recording that surely has the whole sentence.
+                fromWindows = e;
+                if (!transcribing) listener.Finish();
                 return;
             }
             if (e.CheckWakeWord || e.UnclearGuess != null) CheckFirst(e);
@@ -332,7 +471,7 @@ namespace HeyPC
             bool shown = checkingNoticed;
             checkingNoticed = false;
             if (!string.IsNullOrEmpty(text) && !busy && micOn) Obey(text, e.Alternatives);
-            else if (shown && !busy && (voice == null || !voice.Awake)) Sleep();
+            else if (shown && !busy && !spotted && !transcribing && (voice == null || !voice.Awake)) Sleep();
         }
 
         /// <summary>Lets Whisper listen to the same recording. Falls back to what Windows understood.</summary>
@@ -364,8 +503,13 @@ namespace HeyPC
 
         void WakeUp()
         {
+            waves.HideCard();
             Chime.Play();
             if (voice != null) voice.Awake = true;
+            if (listener != null) listener.WaitForSentence();
+            spotted = false;
+            fromWindows = null;
+            wokenAt = DateTime.Now;
             awakeTimer.Stop();
             awakeTimer.Interval = AwakeSeconds * 1000;
             awakeTimer.Start();
@@ -376,14 +520,21 @@ namespace HeyPC
         /// <summary>The time is up. Only someone in the middle of a sentence gets up to 5 seconds more.</summary>
         void NothingSaid()
         {
-            if (voice != null && voice.InSentence && moreTime-- > 0) awakeTimer.Interval = 500;
-            else Sleep();
+            if (voice != null && (voice.InSentence || listener != null && listener.InSentence) && moreTime-- > 0) awakeTimer.Interval = 500;
+            else
+            {
+                Chime.PlayEnd();
+                ignoreUntil = DateTime.Now.AddMilliseconds(500);
+                Sleep();
+            }
         }
 
         void Sleep()
         {
             awakeTimer.Stop();
             if (voice != null) voice.Awake = false;
+            if (listener != null) listener.Cancel();
+            spotted = false;
             micButton.Text = micOn ? L.T("Turn mic off", "Mikrofon aus") : L.T("Turn mic on", "Mikrofon an");
             if (micOn) SetStatus(L.T("Say “", "Sag „") + config.WakeWord + L.T("”", "“"), L.T("For example: “", "Zum Beispiel: „") + config.WakeWord + L.T(", open the calculator”", ", öffne den Rechner“"), Theme.Accent);
             else
@@ -406,7 +557,13 @@ namespace HeyPC
         async void Obey(string text, List<string> alternatives)
         {
             busy = true;
+            obeyedAt = DateTime.Now;
+            sentence++;
+            transcribing = false;
+            fromWindows = null;
+            if (listener != null) listener.Cancel();
             awakeTimer.Stop();
+            waves.HideCard();
             string shown = CommandParser.Spell(text);
             log.Add(Bubble.User, L.T("You", "Du"), shown);
             SetStatus(L.T("One moment …", "Einen Moment …"), shown, Theme.Busy);
@@ -419,9 +576,7 @@ namespace HeyPC
                 }
                 else if (!brain.Available && ClaudeApp.Installed)
                 {
-                    claudeApp.Open(text, config.SpeakReplies);
-                    log.Add(Bubble.Answer, "HeyPC", L.T("It is in the Claude app now. Press Enter there or say “", "Steht jetzt in der Claude-App. Drück dort Enter oder sag „") + config.WakeWord + L.T(", send it”.", ", absenden“."));
-                    Say(L.T("It is in the Claude app.", "Steht in der Claude-App."));
+                    AskInApp(text);
                 }
                 else if (!brain.Available)
                 {
@@ -432,6 +587,7 @@ namespace HeyPC
                     Plan plan = await Task.Run(() => brain.Ask(text, alternatives));
                     // Say what Claude plans first, then do it.
                     if (plan.Reply.Length > 0) Answer(plan.Reply);
+                    if (plan.Reply.Length > 0 && plan.Commands.Count == 0) waves.ShowCard(shown, plan.Reply);
                     string output = "";
                     foreach (Command c in plan.Commands)
                     {
@@ -452,19 +608,69 @@ namespace HeyPC
             }
         }
 
+        void AskInApp(string text)
+        {
+            claudeApp.Open(text, config.SpeakReplies);
+            log.Add(Bubble.Answer, "HeyPC", L.T("It is in the Claude app now. Press Enter there or say “", "Steht jetzt in der Claude-App. Drück dort Enter oder sag „") + config.WakeWord + L.T(", send it”.", ", absenden“."));
+            Say(L.T("It is in the Claude app.", "Steht in der Claude-App."));
+        }
+
         /// <summary>One answer for all. When one of them fails, the others still run.</summary>
         async Task ExecuteAll(List<Command> commands)
         {
             string done = "", failed = "";
             foreach (Command c in commands)
             {
-                try { done += " " + await Execute(c); }
-                catch (UserError e) { failed += " " + e.Message; }
+                try
+                {
+                    if (c.IsQuestion)
+                    {
+                        Reply reply = c.Type == Command.Calculate ? Calculator.Read(c.Value)
+                            : await Task.Run(() => c.Type == Command.Person ? people.Answer(c.Value) : translator.Answer(c.Value));
+                        if (reply != null) ShowReply(reply);
+                        else if (brain.Available)
+                        {
+                            string text = (await Task.Run(() => brain.Ask(c.Said, new List<string>()))).Reply;
+                            log.Add(Bubble.Answer, "HeyPC", text);
+                            waves.ShowCard(c.Said, text);
+                            Say(text);
+                        }
+                        else if (ClaudeApp.Installed) AskInApp(c.Said);
+                        else throw new UserError(L.T("Wikipedia knows nobody by that name.", "Unter dem Namen kennt Wikipedia niemanden."));
+                        continue;
+                    }
+                    string result = await Execute(c);
+                    done += " " + result;
+                    if (c.Type == "tell_time" || c.Type == "tell_date") waves.ShowCard("", result);
+                }
+                catch (UserError e)
+                {
+                    failed += " " + e.Message;
+                    if (c.IsQuestion) waves.ShowCard("", e.Message);
+                }
             }
-            if (failed.Length == 0) { Answer(done.Trim()); return; }
+            if (failed.Length == 0)
+            {
+                if (done.Length > 0) Answer(done.Trim());
+                return;
+            }
             if (done.Length > 0) log.Add(Bubble.Answer, "HeyPC", done.Trim());
             log.Add(Bubble.Error, "HeyPC", failed.Trim());
             Say((done + failed).Trim());
+        }
+
+        /// <summary>On the card below the waves, in the transcript and aloud.</summary>
+        void ShowReply(Reply reply)
+        {
+            log.Add(Bubble.Answer, "HeyPC", reply.ToString());
+            waves.ShowCard(reply.Question, reply.Text, reply.Detail, reply.Picture);
+            if (reply.Foreign.Length == 0) Say(reply.Speech);
+            else if (speaker.CanSay(reply.Language))
+            {
+                Say(reply.Speech);
+                Say(reply.Foreign, reply.Language);
+            }
+            else Say(L.T("The translation is at the top of the screen.", "Die Übersetzung steht oben am Bildschirm."));
         }
 
         async Task<string> Execute(Command c)
@@ -503,10 +709,10 @@ namespace HeyPC
             Say(text);
         }
 
-        void Say(string text)
+        void Say(string text, string language = "")
         {
             if (!config.SpeakReplies) return;
-            speaker.Say(text.Length > 300 ? text.Substring(0, 300) : text);
+            speaker.Say(text.Length > 300 ? text.Substring(0, 300) : text, language);
             waves.Look();
         }
 

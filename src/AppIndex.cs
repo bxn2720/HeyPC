@@ -82,6 +82,20 @@ namespace HeyPC
             get { return games.Keys.OrderBy(n => n); }
         }
 
+        /// <summary>"Portal" for "Portal 2", as long as only one game can be meant. Spoken name -> game.</summary>
+        public IDictionary<string, string> ShortGames
+        {
+            get
+            {
+                if (shortGames != null) return shortGames;
+                var all = games.Keys.Select(g => new { Game = g, Short = Regex.Replace(g, @"\s*[:–(].*$|\s+-\s.*$|\s+(?:\d{1,4}|[IVX]+)$", "").Trim() }).ToList();
+                return shortGames = all.Where(g => g.Short.Length >= 4 && g.Short != g.Game && all.Count(o => o.Short == g.Short) == 1
+                        && !Aliases.ContainsKey(g.Short) && HeyPC.Names.Find(g.Short, idByName.Keys) == null)
+                    .ToDictionary(g => g.Short, g => g.Game, StringComparer.CurrentCultureIgnoreCase);
+            }
+        }
+        IDictionary<string, string> shortGames;
+
         /// <summary>Everything one can say after "open".</summary>
         public IEnumerable<string> SpokenNames
         {
@@ -89,6 +103,7 @@ namespace HeyPC
             {
                 return Names
                     .Concat(Aliases.Keys.Where(a => Find(a) != null))
+                    .Concat(ShortGames.Keys)
                     .Distinct(StringComparer.CurrentCultureIgnoreCase);
             }
         }
@@ -115,13 +130,21 @@ namespace HeyPC
                 if (hit != null) return idByName.Keys.First(n => string.Equals(n, hit, StringComparison.CurrentCultureIgnoreCase));
             }
 
-            // Apps first: "Minecraft" is the app, although there may be a game called "Minecraft Dungeons".
+            // Apps first: "Minecraft" is the app, although there may be a game called "Minecraft Legends".
             return HeyPC.Names.Find(spoken, idByName.Keys) ?? FindGame(spoken);
         }
 
         public string FindGame(string spoken)
         {
-            return HeyPC.Names.Find(spoken, games.Keys);
+            string game = ShortGames.Keys.FirstOrDefault(s => HeyPC.Names.Same(s, spoken));
+            return game != null && !games.Keys.Any(g => HeyPC.Names.Same(g, spoken)) ? ShortGames[game] : HeyPC.Names.Find(spoken, games.Keys);
+        }
+
+        /// <summary>A game whose name sounds almost like this, also by its short name.</summary>
+        public string ClosestGame(string spoken, int extra)
+        {
+            string near = HeyPC.Names.Closest(spoken, games.Keys.Concat(ShortGames.Keys), extra);
+            return near == null ? null : FindGame(near);
         }
     }
 }

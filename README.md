@@ -2,7 +2,7 @@
 
 Voice control for Windows with a wake word of your choice. Say "Claude" (or your own word), then what your PC should do.
 
-> **Version 0.1.1.** Speak English or German. Wake word and commands are recognized on your PC.
+> **Version 0.1.2.** Speak English or German. Wake word and commands are recognized on your PC.
 
 ![HeyPC](docs/main.png)
 
@@ -15,19 +15,19 @@ You need Windows 10 or 11, a microphone, and the English (US) or German language
 
 `HeyPC.exe` is not signed, so Windows may warn you the first time. If you would rather build it yourself, download the repo (**Code → Download ZIP**), unpack it and double-click `build.cmd`. It uses the compiler that ships with Windows.
 
-You can also say just "Claude", wait for the sound, and speak your command within 5 seconds. Glowing waves appear at the top of your main screen about half a second after the wake word, and stay while HeyPC is listening, working or speaking. The window shows a transcript of everything you said and what happened, plus all commands and the settings. Minimized, HeyPC keeps listening. Closing the window ends it.
+You can also say just "Claude", wait for the sound, and speak your command within 5 seconds. If you say nothing, a falling sound tells you that HeyPC stopped listening. Glowing waves appear at the top of your main screen about half a second after the wake word, and stay while HeyPC is listening, working or speaking. The window shows a transcript of everything you said and what happened, plus all commands and the settings. Minimized, HeyPC keeps listening. Closing the window ends it.
 
 The app follows your Windows language. You can switch between English and German in the settings.
 
 ## Commands
 
-These work offline and without an account:
+These work without an account, and all but translating, questions about people, searching and websites also offline:
 
 | English | German | What happens |
 |---|---|---|
 | open / close *app* | öffne / schließe *App* | Any app in your Start menu |
 | open *app* and *app*, open Spotify and play … | öffne *App* und *App*, öffne Spotify und spiel … | Several commands in one sentence |
-| start *game* on Steam, play *game* | starte *Spiel* über Steam, spiel *Spiel* | Any installed Steam game |
+| start *game* on Steam, play *game* | starte *Spiel* über Steam, spiel *Spiel* | Any installed Steam game. "Portal" is enough for "Portal 2" |
 | play *song* by *artist* on Spotify | spiel *Lied* von *Artist* auf Spotify | Searches it in the Spotify app and plays it |
 | play my *name* playlist (on shuffle) on Spotify / Apple Music | spiel meine *Name*-Playlist (auf Shuffle) auf Spotify / Apple Music ab | One of your playlists |
 | open Downloads, Documents, Pictures … | öffne Downloads, Dokumente, Bilder … | Opens the folder |
@@ -41,12 +41,29 @@ These work offline and without an account:
 | type … | schreibe … | Types into the active window |
 | take a screenshot | mach einen Screenshot | Saves it in Pictures\HeyPC |
 | show the desktop, lock the PC | zeige den Desktop, sperre den PC | |
+| what is the square root of 16, 20 plus 50, 15 percent of 80 | was ist die Wurzel aus 16, 20 plus 50, 15 Prozent von 80 | Works it out on your PC |
+| what is *text* in Spanish, translate *text* into French | was heißt *Text* auf Englisch, übersetze *Text* ins Spanische | Translates, see below |
+| when was *person* born, how old is *person*, who is *person* | wann ist *Person* geboren, wie alt ist *Person*, wer ist *Person* | Picture and answer from Wikipedia |
 | what time is it, what day is it | wie spät ist es, welcher Tag ist heute | |
 | shut down the PC, restart the PC | PC herunterfahren, PC neu starten | Asks first |
 
 **What "pause" means:** if the window in front is playing something, such as a YouTube video in your browser, that is paused. Otherwise, for example during a game, HeyPC pauses the music app, and if none is playing, whatever is. "Continue" starts what you paused last. If you name no app for a playlist, HeyPC takes the one that is playing or open.
 
-**Voices:** Settings → Voice offers all Windows voices for your language and four speeds. You can add more in Windows under Time & language → Speech → Manage voices.
+**Questions:** sums, translations, birthdays, time and date are answered right away. Question and answer open up below the waves and are read aloud, so you do not need the chat.
+
+**Translating** goes through [MyMemory](https://mymemory.translated.net/), which is free and needs no account. In the settings you can switch to DeepL or Google Cloud Translation with your own key.
+
+**Voices:** Settings → Voice offers all voices for your language and four speeds. You can add more Windows voices under Time & language → Speech → Manage voices.
+
+### Wake word model and natural voices (recommended)
+
+Run `setup-voices.cmd` once, then restart HeyPC. If you downloaded only the release, first put `setup-voices.cmd` and `setup-voices.ps1` from this repo next to `HeyPC.exe`. The script downloads [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), a small [wake word model](https://k2-fsa.github.io/sherpa/onnx/kws/index.html) (Apache 2.0) and the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) voices, about 180 MB together, and verifies all three by checksum. If you already have the voices, it only gets the model (18 MB).
+
+**The wake word model** listens for nothing but your wake word, next to the recognizer of Windows. It also hears it in the middle of a sentence, over noise, and while HeyPC is speaking, which then stops. In tests with 95 recordings of synthetic voices it missed "Claude" once at most. In an earlier test, the recognizer of Windows found it in 9 of 30. It works best together with Whisper (see below), which then understands the rest of the sentence. The model has learned English, so a wake word that sounds very different from its spelling may still depend on Windows.
+
+**The voices:** you get ten, five women and five men, for 31 languages. Translations are read in the voice of their own language. The voices are generated by an AI on your PC, nothing is sent anywhere. They need about 200 MB of memory and start speaking after about half a second (measured on a processor with 16 threads). They are under the [OpenRAIL-M license](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE), which has rules for their use, such as telling others that recordings are machine-made.
+
+To remove them, delete the folder `voices`.
 
 ### Better recognition with Whisper (recommended)
 
@@ -74,7 +91,7 @@ Anything that is not in the table goes to your normal [Claude desktop app](https
 
 The extension also works without your voice: just type to Claude what your PC should do. Add "read it aloud" if you want to hear the answer.
 
-HeyPC does not listen while it reads. To end it early, click **Stop reading** in the window or in the menu next to the clock. To turn it off, clear **Settings → Read answers aloud**. After updating HeyPC, install the new `HeyPC.mcpb` too, because reading aloud needs both.
+While it reads, HeyPC only listens for the wake word, and only if you have the wake word model. To end it early, say your wake word or click **Stop reading** in the window or in the menu next to the clock. To turn it off, clear **Settings → Read answers aloud**. After updating HeyPC, install the new `HeyPC.mcpb` too, because reading aloud needs both.
 
 ### Or with the Claude API
 
@@ -92,11 +109,13 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 
 - **Wake word and commands are recognized on your PC.** No audio is sent anywhere. For Whisper, a single sentence is stored as a temporary file for about a second and then deleted.
 - **Free-form commands** send the recognized text to the Claude app or the Claude API. The API also gets the last requests of the session, the names of your installed apps, and the output of scripts you approve. In the Claude app, Claude gets what the extension's tools return. Answers that HeyPC reads aloud stay on your PC on their way from the extension to the window.
+- **Translations** send only the words to translate to the service you chose. MyMemory stores them for a long time, so translate nothing private with it.
+- **Questions about people** send only the name to Wikipedia. The pictures come from Wikimedia.
 - **PowerShell scripts from Claude never run on their own.** HeyPC shows you the whole script, and you have to click "Run". The same goes for shutting down and restarting, and it also holds in the Claude app. You cannot confirm by voice, because a video could say "yes" too.
 - **"Send it" only works** within 60 seconds after HeyPC filled in a chat, and only while the Claude app is in front. For Discord, the same chat still has to be open.
 - **Discord messages are never sent on their own,** not even when Claude writes them. HeyPC types into the normal Discord app and needs neither your password nor a token.
 - **All other actions run at once**, even if someone else in the room says them.
-- An API key is stored encrypted (Windows DPAPI) in `config.json` next to the app and is never committed.
+- API keys are stored encrypted (Windows DPAPI) in `config.json` next to the app and are never committed.
 
 ![Confirmation before a PowerShell script](docs/confirm.png)
 
@@ -108,7 +127,10 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 - Unusual game names are not always understood. Whisper helps a lot here.
 - Playlists work with the Spotify and Apple Music apps for Windows, single songs with Spotify only. HeyPC presses the buttons in these apps, so an update of them can break this.
 - Discord finds people by the way the name is spelled. HeyPC writes nothing when the chat that opens has a different name.
-- Loud music or videos interfere with recognition.
+- MyMemory sometimes guesses the wrong meaning of single words. DeepL and Google have only been tested with a simulated server, not with a real key.
+- Loud music or other people talking just as loudly as you interfere with recognition, also with the wake word model.
+- Words that sound like the wake word, such as "cloud" or "clothes", can make the waves appear for a moment. HeyPC then listens more closely and usually does nothing.
+- Questions about people only find those with an article and a date of birth in Wikipedia. Others go to the Claude app.
 
 ## Development
 
@@ -117,11 +139,12 @@ build.cmd
 HeyPC.exe --selftest selftest.log
 ```
 
-The self test lets the Windows voices speak commands into audio files and sends them through the real recognizer. It uses neither microphone nor speakers and controls nothing on the PC. To run one part, add its name: `logic`, `whisper`, `claude`, `computer`, `jarvis` or `english`. The speech tests need both language packs. They use your Windows speech profile, so they can fail if Windows has adapted it to a voice.
+The self test lets the Windows voices speak commands into audio files and sends them through the real recognizer. It uses neither microphone nor speakers and controls nothing on the PC. To run one part, add its name: `logic`, `wake`, `whisper`, `claude`, `computer`, `jarvis` or `english`. The speech tests need both language packs. They use your Windows speech profile, so they can fail if Windows has adapted it to a voice.
 
 | File | Purpose |
 |---|---|
-| `src/Voice.cs` | Wake word and speech recognition |
+| `src/Voice.cs` | Wake word and speech recognition by Windows |
+| `src/WakeSpotter.cs`, `src/WakeListener.cs`, `src/Microphone.cs` | The wake word model, and recording what comes after it |
 | `src/Whisper.cs` | Better recognition of free speech |
 | `src/Commands.cs` | Built-in commands in both languages |
 | `src/AppIndex.cs`, `src/Steam.cs` | Finds installed apps and Steam games |
@@ -129,14 +152,18 @@ The self test lets the Windows voices speak commands into audio files and sends 
 | `src/AppleMusic.cs`, `src/Spotify.cs` | Plays playlists and songs in these apps |
 | `src/Media.cs` | Finds out what is playing, pauses and continues it |
 | `src/Discord.cs` | Fills in Discord messages |
-| `src/Speaker.cs` | Speaks with the Windows voices |
+| `src/Calculator.cs` | Works out spoken sums |
+| `src/Translator.cs` | Translates with MyMemory, DeepL or Google |
+| `src/People.cs` | Looks people up in Wikipedia |
+| `src/Speaker.cs` | Speaks with the natural or the Windows voices |
+| `src/NaturalVoice.cs`, `src/NumberWords.cs` | The natural voices |
 | `src/Desktop.cs` | Windows of other programs |
 | `src/ClaudeApp.cs` | Hands sentences to the Claude app |
 | `src/McpServer.cs`, `extension/` | Extension for the Claude app (`HeyPC.exe --mcp`) |
 | `src/ReadAloud.cs` | Brings answers from the chat to the window that reads them |
 | `src/Brain.cs` | Requests to the Claude API |
 | `src/Executor.cs` | Carries out actions |
-| `src/Waves.cs`, `src/Chime.cs` | Waves at the top of the screen and the sound after the wake word |
+| `src/Waves.cs`, `src/Chime.cs` | Waves and answers at the top of the screen, and the sound after the wake word |
 | `src/MainForm.cs`, `src/Ui.cs`, `src/Dialogs.cs`, `src/L.cs` | User interface and languages |
 
 Ideas and pull requests are welcome.

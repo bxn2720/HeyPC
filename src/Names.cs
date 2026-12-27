@@ -34,7 +34,7 @@ namespace HeyPC
                 .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark));
         }
 
-        /// <summary>"Schedule I" and "schedule eins" both become "schedule 1", "Counter-Strike 2" becomes "counter strike 2".</summary>
+        /// <summary>"Warhammer I" and "warhammer eins" both become "warhammer 1", "Half-Life 2" becomes "half life 2".</summary>
         public static string Simple(string name)
         {
             string s = Regex.Replace(name ?? "", "[™®©'’]", "");
@@ -87,7 +87,7 @@ namespace HeyPC
         }
 
         /// <summary>
-        /// A name after one of these words, even when everything was written as one: "Starteschedule 1".
+        /// A name after one of these words, even when everything was written as one: "Startewarhammer 1".
         /// </summary>
         public static string Glued(string text, string[] starts, IEnumerable<string> names, int extra)
         {
@@ -108,7 +108,7 @@ namespace HeyPC
         }
 
         /// <summary>How many letters have to be changed, added or removed (Levenshtein).</summary>
-        static int Distance(string a, string b)
+        internal static int Distance(string a, string b)
         {
             var row = Enumerable.Range(0, b.Length + 1).ToArray();
             for (int i = 1; i <= a.Length; i++)

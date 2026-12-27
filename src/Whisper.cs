@@ -16,9 +16,12 @@ namespace HeyPC
     public class Whisper
     {
         const int TimeoutMs = 30000;
-        // Whisper always looks at 30 seconds. Half of that is much faster and enough for short clips.
-        const int HalfContext = 768;
-        const double HalfContextSeconds = 14;
+        // Whisper always looks at 30 seconds, which are 1500 steps. Less is much faster and enough for short
+        // clips: 512 understood 55 recordings as well as 768 and took a fifth less time.
+        static int Context(double seconds)
+        {
+            return seconds < 9 ? 512 : seconds < 14 ? 768 : 0;
+        }
 
         readonly string exe, model, language, prompt;
 
@@ -70,7 +73,7 @@ namespace HeyPC
             string guess = heard.UnclearGuess ?? heard.Text, rest;
             if (heard.CheckWakeWord)
             {
-                if (!Voice.StripWakeWord(wakeWords, text, out rest)) return null;
+                if (!Voice.StripWakeWord(wakeWords, text, out rest) && !StripAlmost(wakeWords, text, heard.Text, parser, out rest)) return null;
                 text = rest;
             }
             else if (heard.AudioHasWakeWord) text = CutWakeWord(text, wakeWords, guess);
@@ -79,7 +82,83 @@ namespace HeyPC
             if (heard.UnclearGuess != null && !Resembles(text, guess) && (parser.ParseAll(text) == null || guess.Length < 8 || guess.Length * 2 < text.Length)) return null;
             // "mach laute" is no command, but Windows heard "mach lauter".
             Command known = parser.ParseAll(text) == null ? parser.Parse(guess) : null;
-            return known != null && !known.HasFreeText && Resembles(text, guess, 0.8) ? guess : text;
+            if (known == null || known.HasFreeText) return text;
+            // "Stattepotter" and "Starzeporte" is what Whisper makes of "starte Portal". Windows knows the names.
+            bool open = known.Type == "open_app" && text.Length < guess.Length * 1.5 && !text.Contains("?");
+            bool clear = Regex.IsMatch(text, Phrases.Current.OpenOrClose, RegexOptions.IgnoreCase);
+            return Resembles(text, guess, !open ? 0.8 : clear ? 0.6 : 0.35) ? guess : text;
+        }
+
+        /// <summary>
+        /// "Claud, wie spät ist es" is one letter off. "Clut, was ist 2 plus 2" sounds alike, which is enough when
+        /// Windows heard the same question: nothing but an answer comes from it. "Klaus" stays a name.
+        /// </summary>
+        static bool StripAlmost(IList<string> wakeWords, string text, string heardByWindows, CommandParser parser, out string rest)
+        {
+            rest = "";
+            Match m = Regex.Match(text, @"^(\p{L}+)[,.!:]? (.+)$");
+            if (!m.Success) return false;
+            string first = m.Groups[1].Value.ToLowerInvariant();
+            rest = m.Groups[2].Value;
+            foreach (string wake in wakeWords.Where(w => w.Length >= 4 && !w.Contains(" ")).Select(w => w.ToLowerInvariant()))
+            {
+                if (first + "e" == wake || wake + "e" == first) return true;
+                string a = Sound(first), b = Sound(wake);
+                if (a.Length == 0 || a.Last() != b.Last() || Names.Distance(a, b) > 1) continue;
+                string question = Question(rest, parser);
+                if (question != null && question == Question(heardByWindows, parser)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// What was said after the wake word, or null when it is not there. For recordings in which the wake word model
+        /// has already heard it, so "Klood", "Clut" and "Plot" count for "Claude", but "Klaus" does not.
+        /// </summary>
+        public static string AfterWakeWord(IList<string> wakeWords, string text, CommandParser parser)
+        {
+            string[] words = text.Split(' ');
+            string[] wakes = wakeWords.Select(w => Bones(w.Split(' ').Last())).Distinct().ToArray();
+            string rest = null;
+            int at = Array.FindIndex(words.Select((w, i) => string.Join(" ", words.Skip(i))).ToArray(), s => Voice.StripWakeWord(wakeWords, s, out rest));
+            if (at < 0)
+            {
+                // "Claudestadteportal"
+                string glued = wakeWords.FirstOrDefault(w => w.Length > 4 && text.Length > w.Length && text.StartsWith(w, StringComparison.CurrentCultureIgnoreCase));
+                if (glued != null && parser.ParseAll(text.Substring(glued.Length)) != null) return text.Substring(glued.Length);
+                at = Array.FindIndex(words, w => wakes.Any(wake => Alike(Bones(w), wake)));
+                // "die Cloud war laut" is not about us.
+                if (at < 0 || at > 0 && Regex.IsMatch(words[at - 1], "^(?:der|die|das|dem|den|eine?|the|an?|my|meine?)$", RegexOptions.IgnoreCase)) return null;
+                rest = string.Join(" ", words.Skip(at + 1));
+            }
+            // "ich habe Claude gefragt" talks about it. In the middle of a sentence only a known command counts.
+            bool begins = at == 0 || ".,!?;:".Contains(words[at - 1].Last()) || at == 1 && words[at].EndsWith(",");
+            return begins || rest.Length > 0 && parser.ParseAll(rest) != null ? rest : null;
+        }
+
+        static bool Alike(string a, string b)
+        {
+            return a.Length > 1 && b.Length > 1 && a.Last() == b.Last() && (a == b || a.Length > 2 && a.Length == b.Length && Names.Distance(a, b) <= 1);
+        }
+
+        /// <summary>Only how it sounds: "Claude", "Klood" and "Clued" are all "clod".</summary>
+        static string Bones(string word)
+        {
+            string s = Regex.Replace(word.ToLowerInvariant(), @"[^\p{L}]", "");
+            s = Regex.Replace(s.Replace("ck", "c").Replace('k', 'c').Replace('t', 'd').Replace("ph", "f").Replace("w", "v"), "(?<=.)h|(?<=[^aeiouäöüy])e$", "");
+            return Regex.Replace(Regex.Replace(s, "[aeiouäöüy]+", "o"), @"(.)\1", "$1");
+        }
+
+        static string Sound(string word)
+        {
+            return Regex.Replace(word.Replace('k', 'c').Replace('t', 'd'), "h|e$", "");
+        }
+
+        static string Question(string text, CommandParser parser)
+        {
+            List<Command> all = parser.ParseAll(text);
+            if (all == null || all.Count != 1 || !all[0].IsQuestion) return null;
+            return all[0].Type == Command.Calculate ? Calculator.Read(all[0].Value).Question : all[0].Value.ToLowerInvariant();
         }
 
         /// <summary>Compares pairs of letters, so "öffne Jodjubel" still counts as "öffne YouTube".</summary>
@@ -109,7 +188,7 @@ namespace HeyPC
                 File.WriteAllBytes(file, wav);
                 int threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount / 2));
                 string args = "-m \"" + model + "\" -f \"" + file + "\" -l " + language + " -t " + threads + " -nt -np -sns" +
-                    (seconds < HalfContextSeconds ? " -ac " + HalfContext : "") + " --prompt \"" + prompt + "\"";
+                    (Context(seconds) > 0 ? " -ac " + Context(seconds) : "") + " --prompt \"" + prompt + "\"";
                 var info = new ProcessStartInfo(exe, args)
                 {
                     UseShellExecute = false,

@@ -20,7 +20,7 @@ namespace HeyPC
         /// <summary>Takes a few seconds, so not on the UI thread. <paramref name="start"/> opens the app.</summary>
         public static string Play(string spoken, bool shuffle, Action start)
         {
-            try
+            return Use(() =>
             {
                 AutomationElement window = Window(start);
                 AutomationElement header = Wait(20, () => ById(window, Header));
@@ -29,12 +29,43 @@ namespace HeyPC
                 var fold = (ExpandCollapsePattern)header.GetCurrentPattern(ExpandCollapsePattern.Pattern);
                 bool wasClosed = fold.Current.ExpandCollapseState != ExpandCollapseState.Expanded;
                 if (wasClosed) fold.Expand();
-                try { return Play(window, spoken, shuffle); }
+                try { return Play(window, fold, spoken, shuffle); }
                 finally
                 {
                     try { if (wasClosed) fold.Collapse(); } catch (Exception) { /* only looks */ }
                 }
-            }
+            });
+        }
+
+        /// <summary>The app does not tell Windows about shuffle, so this is its own button next to "play".</summary>
+        public static string Shuffle(bool on)
+        {
+            return Use(() =>
+            {
+                IntPtr handle = Handle();
+                if (handle == IntPtr.Zero) throw new UserError(L.T("Apple Music is not open.", "Apple Music ist nicht offen."));
+                if (!SetShuffle(AutomationElement.FromHandle(handle), on)) throw Failed();
+                return on ? L.T("Shuffle is on.", "Shuffle ist an.") : L.T("Shuffle is off.", "Shuffle ist aus.");
+            });
+        }
+
+        static bool SetShuffle(AutomationElement window, bool on)
+        {
+            return Wait(5, () =>
+            {
+                AutomationElement button = ById(window, "ShuffleButton");
+                if (button == null || !button.Current.IsEnabled) return null;
+                var toggle = (TogglePattern)button.GetCurrentPattern(TogglePattern.Pattern);
+                if (toggle.Current.ToggleState == ToggleState.On == on) return button;
+                toggle.Toggle();
+                Thread.Sleep(300);
+                return toggle.Current.ToggleState == ToggleState.On == on ? button : null;
+            }) != null;
+        }
+
+        static string Use(Func<string> what)
+        {
+            try { return what(); }
             catch (ElementNotAvailableException) { throw Failed(); }
             catch (InvalidOperationException) { throw Failed(); }
             catch (COMException) { throw Failed(); }
@@ -46,12 +77,17 @@ namespace HeyPC
             return new UserError(L.T("Apple Music did not respond as expected. Please try again.", "Apple Music hat nicht wie erwartet reagiert. Versuch es bitte noch einmal."));
         }
 
-        static string Play(AutomationElement window, string spoken, bool shuffle)
+        static string Play(AutomationElement window, ExpandCollapsePattern fold, string spoken, bool shuffle)
         {
             var playlists = new Dictionary<string, AutomationElement>(StringComparer.CurrentCultureIgnoreCase);
+            int looks = 0;
             Wait(6, () =>
             {
                 int before = playlists.Count;
+                // Right after it was closed, it opens without its entries. Then once more.
+                looks++;
+                if (before == 0 && looks % 8 == 7) fold.Collapse();
+                if (before == 0 && looks % 8 == 0) fold.Expand();
                 foreach (AutomationElement item in window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)))
                 {
                     string id = item.Current.AutomationId, name = item.Current.Name.Trim();
@@ -65,12 +101,22 @@ namespace HeyPC
 
             ((SelectionItemPattern)playlists[found].GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             // The button on the page before looks the same, so wait for the page with the right title.
-            AutomationElement button = Wait(10, () => PageShows(window, found) ? ById(window, shuffle ? "ShuffleButtonElement" : "PlayButtonElement") : null);
-            if (button == null) throw Failed();
+            if (Wait(10, () => PageShows(window, found) ? window : null) == null) throw Failed();
+            AutomationElement button = Wait(3, () => ById(window, shuffle ? "ShuffleButtonElement" : "PlayButtonElement"));
+            if (button == null) throw new UserError(L.T("There is nothing to play in this playlist: ", "In dieser Playlist gibt es nichts zum Abspielen: ") + found);
             Wait(5, () => button.Current.IsEnabled ? button : null);
             if (!button.Current.IsEnabled) throw new UserError(L.T("This playlist cannot be played right now: ", "Diese Playlist lässt sich gerade nicht abspielen: ") + found);
             if (!Regex.IsMatch(button.Current.Name, "Pause|Anhalten", RegexOptions.IgnoreCase)) // is already playing
                 ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+
+            // Only say so when it is true: a click on a page that is still loading does nothing.
+            Func<bool> playing = () => Wait(6, () => Media.IsPlaying("Apple Music") ? window : null) != null;
+            if (!playing())
+            {
+                ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                if (!playing()) throw new UserError(L.T("Apple Music does not start the playlist ", "Apple Music startet die Playlist nicht: ") + found);
+            }
+            if (shuffle && !SetShuffle(window, true)) return L.T("Playing ", "Ich spiele ") + found + L.T(", but shuffle could not be turned on.", " ab, aber Shuffle ließ sich nicht einschalten.");
             return L.T("Playing ", "Ich spiele ") + found + (shuffle ? L.T(" on shuffle.", " auf Shuffle ab.") : L.T(".", " ab."));
         }
 
@@ -84,7 +130,10 @@ namespace HeyPC
         {
             return window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, title)).Cast<AutomationElement>()
                 .Concat(window.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group)).Cast<AutomationElement>())
-                .Any(e => e.Current.AutomationId.StartsWith("ContainerDetailHeader") && e.Current.Name.Trim() == title);
+                .Any(e => e.Current.AutomationId.StartsWith("ContainerDetailHeader") && (e.Current.Name.Trim() == title
+                    // With a description, the name is both together. "Top" must not take the page of "Top Hits" for its own.
+                    || e.Current.Name.Trim().StartsWith(title + " ") && e.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+                        .Cast<AutomationElement>().Any(t => t.Current.Name.Trim() == title)));
         }
 
         static AutomationElement Window(Action start)
@@ -120,6 +169,7 @@ namespace HeyPC
                 AutomationElement e = null;
                 try { e = look(); }
                 catch (ElementNotAvailableException) { /* the page is changing */ }
+                catch (COMException) { /* that too */ }
                 if (e != null || DateTime.Now > until) return e;
                 Thread.Sleep(200);
             }

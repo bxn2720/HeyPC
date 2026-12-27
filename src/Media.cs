@@ -115,6 +115,7 @@ namespace HeyPC
             var found = Sessions();
             Player p = Choose(found.Keys, app.Length > 0 ? app : AnyMusic, true) ?? Choose(found.Keys, app.Length > 0 ? app : AnyMusic, false, lastPaused);
             if (p == null) throw new UserError(L.T("Nothing is playing.", "Es läuft gerade nichts."));
+            if (p.Is("Apple Music")) return AppleMusic.Shuffle(on);
             if (!found[p].GetPlaybackInfo().Controls.IsShuffleEnabled)
                 throw new UserError(p.Name + L.T(" does not let me switch shuffle.", " lässt mich Shuffle nicht umschalten."));
             if (!Wait(found[p].TryChangeShuffleActiveAsync(on))) throw Refused(p);

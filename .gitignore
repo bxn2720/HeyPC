@@ -3,4 +3,5 @@ config.json
 *.log
 *.pdb
 whisper/
+voices/
 HeyPC.mcpb

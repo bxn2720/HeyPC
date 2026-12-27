@@ -14,10 +14,15 @@ namespace HeyPC
         /// </summary>
         public const string Send = "send";
 
+        /// <summary>Questions HeyPC answers itself, on the card below the waves. Claude has no need for them.</summary>
+        public const string Calculate = "calculate", Translate = "translate", Person = "person";
+
         public string Type;
         public string Value;
         /// <summary>For music: "Spotify", "Apple Music" or "" when none was named.</summary>
         public string App;
+        /// <summary>For a question about a person: all that was said, in case nobody by that name is found.</summary>
+        public string Said = "";
 
         public Command(string type, string value = "", string app = "")
         {
@@ -61,7 +66,12 @@ namespace HeyPC
         /// <summary>Contains freely spoken words, so a second opinion from Whisper is worth it.</summary>
         public bool HasFreeText
         {
-            get { return CanContinue || IsText; }
+            get { return CanContinue || IsText || IsQuestion; }
+        }
+
+        public bool IsQuestion
+        {
+            get { return Type == Calculate || Type == Translate || Type == Person; }
         }
 
         /// <summary>"und" may belong to the name or begin the next command.</summary>
@@ -114,7 +124,7 @@ namespace HeyPC
             get { return L.German ? German : English; }
         }
 
-        const string GermanPlay = @"^(?:spiel|spiele|starte|start|öffne|mach|mache|hör|höre)(?: mir)?(?: mal)?(?: bitte)?(?: meine| die| eine| den| das| the)?";
+        const string GermanPlay = @"^(?:spiel|spiele|starte|start|öffne|mach|mache|hör|höre)(?: mir)?(?: mal)?(?: bitte)?(?: mein\w*| die| eine| den| das| the)?";
         // "ab" is short and often misheard.
         const string GermanOff = "(?: (?:ab|an|auf|ap|app|up|gab|hab|aber))?$";
         const string GermanPlayEnd = "(?: (?:auf|über|in|bei|mit|von|via) Apple Music)?" + GermanOff;
@@ -135,9 +145,9 @@ namespace HeyPC
                 OpenArticles = new[] { "den", "die", "das", "den Ordner" },
                 CloseArticles = new[] { "den", "die", "das" },
                 Volume = new[] { "Lautstärke auf", "stelle die Lautstärke auf" },
-                FreeText = new[] { "suche nach", "suche im Internet nach", "suche auf Google nach", "suche auf YouTube nach", "schreibe", "spiele" },
+                FreeText = new[] { "was ist", "wie viel ist", "was sind", "was heißt", "wie sagt man", "übersetze", "wann ist", "wann wurde", "wann hat", "wie alt ist", "wer ist", "wer war", "suche nach", "suche im Internet nach", "suche auf Google nach", "suche auf YouTube nach", "schreibe", "spiele" },
                 Percent = "Prozent",
-                GameStarts = "start|starte|startet|starte das Spiel|öffne|öffne das Spiel|spiel|spiele|spiel das Spiel|zocke".Split('|'),
+                GameStarts = "start|starte|starter|starze|statte|startet|starte das Spiel|öffne|öffne das Spiel|spiel|spiele|spiel das Spiel|zocke".Split('|'),
                 Polite = @"^bitte\s+|\s+bitte$",
                 SetVolume = @"^(?:stell(?:e)? die )?Lautstärke auf (\d{1,3})(?: ?%| Prozent)?$",
                 SearchYouTube = @"^such(?:e)?(?: mal)?(?: (?:auf|bei|in))? YouTube nach (.+)$",
@@ -230,7 +240,7 @@ namespace HeyPC
                 OpenArticles = new[] { "the", "my" },
                 CloseArticles = new[] { "the" },
                 Volume = new[] { "volume to", "set the volume to" },
-                FreeText = new[] { "search for", "search the web for", "search Google for", "search YouTube for", "type", "play" },
+                FreeText = new[] { "what is", "how much is", "how do you say", "translate", "when was", "when did", "how old is", "who is", "who was", "search for", "search the web for", "search Google for", "search YouTube for", "type", "play" },
                 Percent = "percent",
                 GameStarts = "start|start the game|open|launch|play".Split('|'),
                 Polite = @"^please\s+|,?\s+please$",
@@ -325,6 +335,18 @@ namespace HeyPC
             // "Spielwas von ...", "öffnes Spotify": Whisper runs short words together.
             t = Regex.Replace(t, @"^(spiele?)(was|mal|mir|die|das|meine)\b", "$1 $2", RegexOptions.IgnoreCase);
             t = Regex.Replace(t, @"\böffnes\b", "öffne", RegexOptions.IgnoreCase);
+            // "Starter Portal über Steam", "Fasses 2x2"
+            if (L.German)
+            {
+                t = Regex.Replace(t, @"^(?:starter|startest|starten|startete|starrte|stadte|statte|starze|starke)(?= \S)", "starte", RegexOptions.IgnoreCase);
+                // The end of "Claude" swallows the beginning of "öffne".
+                t = Regex.Replace(t, @"^(?:[öoeä]?f+ne[nrt]?|[öoeä]?f+-?n[ie]s[sh]?|öffnen Sie)(?= \S)", "öffne", RegexOptions.IgnoreCase);
+                // "Claude, mach" sounds like "Claude macht".
+                t = Regex.Replace(t, @"^macht(?= .+ (?:lauter|leiser|an|aus|auf|zu|stumm|weiter)$)", "mach", RegexOptions.IgnoreCase);
+                t = Regex.Replace(t, @"^(?:stadte|statte|starze|starte)(?=\p{L}{4,}(?: |$))", "starte ", RegexOptions.IgnoreCase);
+                t = Regex.Replace(t, @"^wie altes(?= \p{Lu})", "wie alt ist");
+                t = Regex.Replace(t, @"^(?:fass?es|wass?es|was es|wase|was i|was i'?s)(?= [\d√])", "was ist", RegexOptions.IgnoreCase);
+            }
             t = Regex.Replace(t, @"\bDis[ck]or[dt]\b", "Discord", RegexOptions.IgnoreCase);
             // "schreibe Alex auf Discord. Bin gleich da"
             return Regex.Replace(t, @"(?<=\bDiscord)\.(?= )", ":", RegexOptions.IgnoreCase);
@@ -332,6 +354,16 @@ namespace HeyPC
 
         /// <summary>One or more commands: "öffne Spotify und Discord". Null when a part of it is no built-in command.</summary>
         public List<Command> ParseAll(string text)
+        {
+            List<Command> all = ParseParts(text);
+            if (all != null) return all;
+            // Just "Spotify" opens it.
+            string t = Clean(text);
+            Command open = apps.SpokenNames.Concat(Sites.Keys).Any(n => Names.Same(n, t)) ? Open(t) : null;
+            return open == null ? null : new List<Command> { open };
+        }
+
+        List<Command> ParseParts(string text)
         {
             Phrases p = Phrases.Current;
             string t = Clean(text);
@@ -347,6 +379,7 @@ namespace HeyPC
                 both = parts == null ? Match(t, p.CloseBoth) : null;
                 if (both != null) parts = Split(p.Close[0] + " " + both, p, false);
             }
+
             return parts ?? (whole == null ? null : new List<Command> { whole });
         }
 
@@ -359,12 +392,12 @@ namespace HeyPC
                 Command head = Parse(left);
                 if (head == null || head.IsText || right.Length == 0) continue;
                 if (strict && !right.Contains(" ")) continue;
-                List<Command> rest = ParseAll(right);
+                List<Command> rest = ParseParts(right);
                 Match verb = Regex.Match(left, p.OpenOrClose, RegexOptions.IgnoreCase);
                 if (rest == null && !strict && verb.Success)
                 {
                     // "öffne Spotify und (deiner) Discord"
-                    rest = ParseAll(verb.Value + " " + Regex.Replace(right, p.Fillers, "", RegexOptions.IgnoreCase));
+                    rest = ParseParts(verb.Value + " " + Regex.Replace(right, p.Fillers, "", RegexOptions.IgnoreCase));
                 }
                 if (rest == null) continue;
                 // "öffne Spotify und spiel Jazz" means Spotify.
@@ -385,10 +418,15 @@ namespace HeyPC
 
             Command c;
             if (p.Fixed.TryGetValue(t, out c)) return new Command(c.Type, c.Value);
+            string v = Translator.Read(t);
+            if (v != null) return new Command(Command.Translate, v);
+            if (Calculator.Read(t) != null) return new Command(Command.Calculate, t);
+            v = People.Read(t);
+            if (v != null) return new Command(Command.Person, v) { Said = t };
             c = Message(t, p) ?? Music(t, p);
             if (c != null) return c;
 
-            string v = Match(t, p.SetVolume);
+            v = Match(t, p.SetVolume);
             if (v != null) return new Command("volume_set", Math.Min(100, int.Parse(v)).ToString());
             v = Match(t, p.SearchYouTube);
             if (v != null) return new Command("youtube_search", v);
@@ -406,11 +444,12 @@ namespace HeyPC
 
             string without = Regex.Replace(t, p.OnSteam, "", RegexOptions.IgnoreCase);
             bool onSteam = without != t;
+            var spokenGames = apps.Games.Concat(apps.ShortGames.Keys);
             v = Match(without, p.PlayGame);
             if (v == null && onSteam) v = Match(without, p.OpenAny);
             if (v != null)
             {
-                string game = apps.FindGame(v) ?? Names.Closest(v, apps.Games, 1) ?? Names.Glued(without, p.GameStarts, apps.Games, 1);
+                string game = apps.FindGame(v) ?? apps.ClosestGame(v, 1) ?? apps.FindGame(Names.Glued(without, p.GameStarts, spokenGames, 1));
                 if (game != null) return new Command("open_app", game);
                 // Claude could not start it either, so just say that it is not there.
                 return onSteam ? new Command("open_app", v) : Song(t, p, "");
@@ -419,7 +458,7 @@ namespace HeyPC
             v = Match(t, p.OpenAny);
             c = v == null ? null : Open(v) ?? Open(Names.Closest(v, p.Folders.Keys.Concat(Sites.Keys).Concat(apps.SpokenNames)));
             bool onlyGames = onSteam || Regex.IsMatch(without, "^(?:spiel|zock|play)", RegexOptions.IgnoreCase);
-            return c ?? Open(Names.Glued(without, p.GameStarts, apps.Games, onlyGames ? 1 : 0));
+            return c ?? Open(Names.Glued(without, p.GameStarts, spokenGames, onlyGames ? 1 : 0));
         }
 
         static Command Message(string t, Phrases p)
@@ -452,6 +491,7 @@ namespace HeyPC
             // "Spiele, meine Sommer Playlist" and "die Playlist-Jazz"
             t = Regex.Replace(t, @"^(\w+),(?= )", "$1");
             t = Regex.Replace(t, @"\b(Playlists?)-(?=\w)", "$1 ", RegexOptions.IgnoreCase);
+            t = Regex.Replace(t, @"player[ -]?list(?:e|en|s)?\b", "playlist", RegexOptions.IgnoreCase);
             t = Regex.Replace(t, @"\bPlay[ -]?list(?:e|en|s)?\b", "Playlist", RegexOptions.IgnoreCase);
             t = Regex.Replace(t, @"(?<=\w{3})playlist(?:e|en|s)?\b", " Playlist", RegexOptions.IgnoreCase); // "Sommerplaylist"
             t = Regex.Replace(t, @"\bApple[ -]?Musi[ck]\b", "Apple Music", RegexOptions.IgnoreCase);
@@ -466,6 +506,13 @@ namespace HeyPC
             Match on = Regex.Match(t, @",? (?:auf|über|in|bei|mit|von|via|on|from|through|with) (Spotify|Apple Music)\b", RegexOptions.IgnoreCase);
             string app = !on.Success ? "" : on.Groups[1].Value.StartsWith("S", StringComparison.OrdinalIgnoreCase) ? "Spotify" : "Apple Music";
             if (on.Success) t = t.Remove(on.Index, on.Length);
+            // "spiel meine Apple Music Playlist Sommer auf Apple Music ab"
+            Match inside = Regex.Match(t, @"\b(Spotify|Apple Music) (?=Playlist\b)", RegexOptions.IgnoreCase);
+            if (inside.Success)
+            {
+                t = t.Remove(inside.Index, inside.Length);
+                if (app.Length == 0) app = inside.Groups[1].Value.StartsWith("S", StringComparison.OrdinalIgnoreCase) ? "Spotify" : "Apple Music";
+            }
             if (Match(t, p.ShuffleOff) != null) return new Command("shuffle_off", "", app);
             if (Match(t, p.ShuffleOn) != null) return new Command("shuffle_on", "", app);
             Match youTube = Regex.Match(t, @" (?:auf|bei|in|über|on) YouTube\b", RegexOptions.IgnoreCase);
@@ -475,8 +522,9 @@ namespace HeyPC
                 return c == null ? null : new Command("youtube_search", c.Value);
             }
             c = Playlist(t, p, app);
-            if (c != null || !on.Success) return c;
-            return Continue(t, p, app) ?? Song(t, p, app);
+            if (c != null) return c;
+            if (on.Success) c = Continue(t, p, app) ?? Song(t, p, app);
+            return c ?? (Regex.IsMatch(t, p.Next, RegexOptions.IgnoreCase) ? null : AnyPlaylist(t, app));
         }
 
         static Command Continue(string t, Phrases p, string app)
@@ -506,13 +554,31 @@ namespace HeyPC
             return name.Length < 2 || Regex.IsMatch(name, p.NoSong + @"|\bPlaylists?\b", RegexOptions.IgnoreCase) ? null : new Command(plain == t ? "play_song" : "shuffle_playlist", name, app);
         }
 
+        /// <summary>
+        /// A sentence about a playlist that fits no pattern, such as "ich spier meine Sommer Playlist ab" or "kannst du die
+        /// Playlist Sommer von mir abspielen". What is left without all the usual words is the name.
+        /// </summary>
+        static Command AnyPlaylist(string t, string app)
+        {
+            if (!Regex.IsMatch(t, @"\bPlaylist\b", RegexOptions.IgnoreCase) || t.Split(' ').Length > 14) return null;
+            if (Regex.IsMatch(t, L.T(@"\b(?:what|which|how|why|create|make|delete|remove|add|rename|show|list)\b", @"\b(?:was|welche\w*|wie|warum|erstell\w*|lösch\w*|entfern\w*|füg\w*|hinzu\w*|umbenenn\w*|nenn\w*|zeig\w*|neue?)\b"), RegexOptions.IgnoreCase)) return null;
+            string plain = Regex.Replace(t, L.T(@"\b(?:shuffled?|shuffle mode|random)\b", @"\b(?:Sc?h[ua]ff?(?:le|[aeu]ln?)|zufällig|gemischt|Zufallswiedergabe)\b"), "", RegexOptions.IgnoreCase);
+            bool shuffle = plain != t;
+            string name = Regex.Replace(plain, L.T(@"\b(?:Playlist|Apple Music|Spotify|play|start|put|listen|to|can|could|you|please|I|want|would|like|my|the|a|on|in|from|with|for|me|called|named|now)\b",
+                @"\b(?:Playlist|Apple Music|Spotify|spie\w*|abspielen|abzuspielen|starte\w*|kannst|könntest|du|ich|will|möchte|bitte|mal|mein\w*|die|der|das|eine|von|auf|über|in|bei|mit|mir|ab|an|hören|jetzt|namens|und|im|Modus)\b"), " ", RegexOptions.IgnoreCase);
+            name = Regex.Replace(name, @"[,.\s]+", " ").Trim(' ', '-', '"', '„', '“');
+            bool play = shuffle || app.Length > 0 || Regex.IsMatch(t, L.T(@"\b(?:play|start|listen)\b", @"\b(?:spie\w*|abspielen|starte\w*|hören)\b"), RegexOptions.IgnoreCase);
+            return !play || name.Length < 2 || name.Split(' ').Length > 5 ? null : new Command(shuffle ? "shuffle_playlist" : "play_playlist", name, app);
+        }
+
         static Command Playlist(string t, Phrases p, string app)
         {
             // "shuffle meine Sommer Playlist" and "spiel meine Sommer Playlist auf Shuffle"
             string plain = Regex.Replace(Regex.Replace(t, "^(?:shuffle|mische?)(?= )", L.T("play", "spiel"), RegexOptions.IgnoreCase), p.Shuffled, "", RegexOptions.IgnoreCase);
             bool shuffle = plain != t;
             string name = Match(plain, p.PlayPlaylist) ?? (shuffle ? Match(plain, p.PlayGame) : null);
-            if (name == null) return null;
+            // "kannst du meine Sommer Playlist auf Shuffle abspielen" is for AnyPlaylist
+            if (name == null || Regex.IsMatch(name, L.T("^(?:can|could|I|please|you) ", "^(?:kannst|könntest|ich|du|bitte) "), RegexOptions.IgnoreCase)) return null;
             if (shuffle) name = Regex.Replace(name, "^(?:meine|die|my|the) ", "", RegexOptions.IgnoreCase);
             if (Regex.IsMatch(name, p.Next, RegexOptions.IgnoreCase) && Regex.IsMatch(name, @"\bPlaylist\b", RegexOptions.IgnoreCase)) return null;
             name = name.Trim(' ', '-', '"', '„', '“', '”', '»', '«');
