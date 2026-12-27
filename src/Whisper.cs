@@ -51,8 +51,8 @@ namespace HeyPC
         public static bool ShouldHear(HeardEventArgs heard, CommandParser parser)
         {
             if (heard.Audio == null) return false;
-            Command known = parser.Parse(heard.Text);
-            return known == null || known.HasFreeText;
+            List<Command> known = parser.ParseAll(heard.Text);
+            return known == null || known.Count > 1 || known[0].HasFreeText;
         }
 
         /// <summary>
@@ -76,9 +76,9 @@ namespace HeyPC
             else if (heard.AudioHasWakeWord) text = CutWakeWord(text, wakeWords, guess);
             // A known command may sound quite different to Windows, but there must have been about as much speech.
             text = Voice.WithoutRepeats(wakeWords, text);
-            if (heard.UnclearGuess != null && !Resembles(text, guess) && (parser.Parse(text) == null || guess.Length < 8 || guess.Length * 2 < text.Length)) return null;
+            if (heard.UnclearGuess != null && !Resembles(text, guess) && (parser.ParseAll(text) == null || guess.Length < 8 || guess.Length * 2 < text.Length)) return null;
             // "mach laute" is no command, but Windows heard "mach lauter".
-            Command known = parser.Parse(text) == null ? parser.Parse(guess) : null;
+            Command known = parser.ParseAll(text) == null ? parser.Parse(guess) : null;
             return known != null && !known.HasFreeText && Resembles(text, guess, 0.8) ? guess : text;
         }
 

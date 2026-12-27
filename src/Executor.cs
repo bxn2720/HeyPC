@@ -48,6 +48,9 @@ namespace HeyPC
 
         const byte VolumeMute = 0xAD, VolumeDown = 0xAE, VolumeUp = 0xAF, MediaNext = 0xB0, MediaPrev = 0xB1, MediaPlay = 0xB3;
 
+        /// <summary>Remembers what was filled in, for "send it".</summary>
+        public readonly Discord Discord = new Discord();
+
         readonly AppIndex apps;
 
         public Executor(AppIndex apps)
@@ -95,15 +98,26 @@ namespace HeyPC
                     Press(VolumeUp, percent / 2);
                     return L.T("Volume ", "Lautstärke ") + percent + L.T(" percent.", " Prozent.");
                 case "mute_toggle": Press(VolumeMute, 1); return L.T("Mute switched.", "Ton umgeschaltet.");
-                case "media_playpause": Press(MediaPlay, 1); return "Okay.";
-                case "media_next": Press(MediaNext, 1); return L.T("Next track.", "Nächster Titel.");
-                case "media_prev": Press(MediaPrev, 1); return L.T("Previous track.", "Vorheriger Titel.");
+                case "media_pause": return await OrKey(() => Media.Pause(c.Value), MediaPlay);
+                case "media_play":
+                    string player = c.App.Length > 0 ? apps.Find(c.App) : null;
+                    return await OrKey(() => Media.Continue(c.App.Length > 0 ? c.App : c.Value, player == null ? (Action)null : () => Open(player)), MediaPlay);
+                case "media_playpause": return await OrKey(Media.Toggle, MediaPlay);
+                case "media_next": return await OrKey(() => Media.Skip(true), MediaNext);
+                case "media_prev": return await OrKey(() => Media.Skip(false), MediaPrev);
+                case "shuffle_on":
+                case "shuffle_off": return await Task.Run(() => Media.Shuffle(c.App, c.Type == "shuffle_on"));
 
+                case "play_song":
                 case "play_playlist":
-                case "shuffle_playlist":
-                    string music = apps.Find("Apple Music");
-                    if (music == null) throw new UserError(L.T("Playlists need the Apple Music app.", "Für Playlists brauche ich die App Apple Music."));
-                    return await Task.Run(() => AppleMusic.Play(c.Value, c.Type == "shuffle_playlist", () => Open(music)));
+                case "shuffle_playlist": return await Task.Run(() => PlayMusic(c));
+
+                case "discord_message":
+                    string discord = apps.Find("Discord");
+                    if (discord == null) throw new UserError(L.T("I cannot find the Discord app.", "Ich finde die App Discord nicht."));
+                    string[] parts = c.Value.Split(new[] { '|' }, 2);
+                    if (parts[0].Trim().Length == 0) throw new UserError(L.T("Who should get the message?", "Wer soll die Nachricht bekommen?"));
+                    return await Task.Run(() => Discord.Write(parts[0].Trim(), parts.Length > 1 ? parts[1].Trim() : "", () => Open(discord)));
 
                 case "type_text": return TypeText(c.Value);
                 case "screenshot": return TakeScreenshot();
@@ -125,6 +139,44 @@ namespace HeyPC
             throw new UserError(L.T("Unknown command: ", "Unbekannter Befehl: ") + c.Type);
         }
 
+        /// <summary>Where Windows does not have the list of players (before 2018), the key on the keyboard has to do.</summary>
+        static async Task<string> OrKey(Func<string> action, byte key)
+        {
+            try { return await Task.Run(action); }
+            catch (UserError) { throw; }
+            catch (Exception)
+            {
+                Press(key, 1);
+                return "Okay.";
+            }
+        }
+
+        string PlayMusic(Command c)
+        {
+            string spotify = apps.Find("Spotify"), apple = apps.Find("Apple Music");
+            bool shuffle = c.Type == "shuffle_playlist", song = c.Type == "play_song";
+            string app = c.App;
+            if (app.Length == 0 && song && spotify != null) app = "Spotify";
+            if (app.Length == 0)
+            {
+                // The one in use, otherwise the one that is open.
+                Func<string, Func<string, bool>, bool> only = (name, test) => test(name) && !test(name == "Spotify" ? "Apple Music" : "Spotify");
+                Func<string, bool> playing = name => Media.IsPlaying(name), open = name => Process.GetProcessesByName(name.Replace(" ", "")).Length > 0;
+                app = only("Spotify", playing) ? "Spotify" : only("Apple Music", playing) ? "Apple Music"
+                    : only("Spotify", open) ? "Spotify" : only("Apple Music", open) ? "Apple Music"
+                    : apple == null ? "Spotify" : "Apple Music";
+            }
+            string found = app == "Spotify" ? spotify : apple;
+            if (found == null) throw new UserError(L.T("I cannot find the app ", "Ich finde die App ") + app + L.T(".", " nicht."));
+            if (app == "Spotify") return Spotify.Play(c.Value, !song, shuffle, () => Open(found));
+            try { return AppleMusic.Play(c.Value, shuffle, () => Open(found)); }
+            catch (UserError)
+            {
+                if (!song) throw;
+                throw new UserError(L.T("In Apple Music I can only play your playlists. Single songs work with Spotify.", "In Apple Music kann ich nur deine Playlists abspielen. Einzelne Lieder gehen über Spotify."));
+            }
+        }
+
         void Open(string name)
         {
             string id = apps.IdOf(name);
@@ -132,18 +184,12 @@ namespace HeyPC
             else Process.Start("explorer.exe", "\"shell:AppsFolder\\" + id + "\"");
         }
 
-        /// <summary>Name of the program whose window is in front, or "".</summary>
-        public static string ForegroundProcess()
+        /// <summary>One key, or two together such as Ctrl+K.</summary>
+        public static void Press(byte key, byte with = 0)
         {
-            uint pid;
-            GetWindowThreadProcessId(GetForegroundWindow(), out pid);
-            try { using (var p = Process.GetProcessById((int)pid)) return p.ProcessName; }
-            catch (ArgumentException) { return ""; }
-        }
-
-        public static void PressEnter()
-        {
-            Press(0x0D, 1);
+            if (with != 0) keybd_event(with, 0, 0, UIntPtr.Zero);
+            Press(key, 1);
+            if (with != 0) keybd_event(with, 0, 2, UIntPtr.Zero);
         }
 
         static void Press(byte key, int times)
@@ -205,7 +251,7 @@ namespace HeyPC
             return name + L.T(" is opening.", " wird geöffnet.");
         }
 
-        static string TypeText(string text)
+        public static string TypeText(string text)
         {
             uint pid;
             GetWindowThreadProcessId(GetForegroundWindow(), out pid);

@@ -112,7 +112,7 @@ namespace HeyPC
             return window.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, id));
         }
 
-        static AutomationElement Wait(double seconds, Func<AutomationElement> look)
+        internal static AutomationElement Wait(double seconds, Func<AutomationElement> look)
         {
             DateTime until = DateTime.Now.AddSeconds(seconds);
             while (true)

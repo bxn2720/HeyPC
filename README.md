@@ -26,18 +26,27 @@ These work offline and without an account:
 | English | German | What happens |
 |---|---|---|
 | open / close *app* | öffne / schließe *App* | Any app in your Start menu |
+| open *app* and *app*, open Spotify and play … | öffne *App* und *App*, öffne Spotify und spiel … | Several commands in one sentence |
 | start *game* on Steam, play *game* | starte *Spiel* über Steam, spiel *Spiel* | Any installed Steam game |
-| play my *name* playlist (on shuffle) on Apple Music | spiel meine *Name*-Playlist (auf Shuffle) auf Apple Music ab | One of your playlists in the Apple Music app |
+| play *song* by *artist* on Spotify | spiel *Lied* von *Artist* auf Spotify | Searches it in the Spotify app and plays it |
+| play my *name* playlist (on shuffle) on Spotify / Apple Music | spiel meine *Name*-Playlist (auf Shuffle) auf Spotify / Apple Music ab | One of your playlists |
 | open Downloads, Documents, Pictures … | öffne Downloads, Dokumente, Bilder … | Opens the folder |
 | open YouTube, GitHub, Netflix … | öffne YouTube, GitHub, Netflix … | Opens the website |
 | search for … / search YouTube for … | suche nach … / suche auf YouTube nach … | Searches in the browser |
 | louder, quieter, mute, volume to 50 percent | lauter, leiser, stumm, Lautstärke auf 50 Prozent | Volume |
-| pause, next song, previous song | Pause, nächstes Lied, vorheriges Lied | Music and videos |
+| pause, continue | Pause, weiter | What you probably mean, see below |
+| pause the video / the music / Spotify | pausiere das Video / halte die Musik an / pausiere Spotify | Exactly that |
+| next song, previous song, shuffle on / off | nächstes Lied, vorheriges Lied, Shuffle an / aus | Music |
+| write *name* on Discord: … | schreib *Name* auf Discord: … | Fills in the message. Send it with Enter or "Claude, send it" |
 | type … | schreibe … | Types into the active window |
 | take a screenshot | mach einen Screenshot | Saves it in Pictures\HeyPC |
 | show the desktop, lock the PC | zeige den Desktop, sperre den PC | |
 | what time is it, what day is it | wie spät ist es, welcher Tag ist heute | |
 | shut down the PC, restart the PC | PC herunterfahren, PC neu starten | Asks first |
+
+**What "pause" means:** if the window in front is playing something, such as a YouTube video in your browser, that is paused. Otherwise, for example during a game, HeyPC pauses the music app, and if none is playing, whatever is. "Continue" starts what you paused last. If you name no app for a playlist, HeyPC takes the one that is playing or open.
+
+**Voices:** Settings → Voice offers all Windows voices for your language and four speeds. You can add more in Windows under Time & language → Speech → Manage voices.
 
 ### Better recognition with Whisper (recommended)
 
@@ -84,7 +93,8 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 - **Wake word and commands are recognized on your PC.** No audio is sent anywhere. For Whisper, a single sentence is stored as a temporary file for about a second and then deleted.
 - **Free-form commands** send the recognized text to the Claude app or the Claude API. The API also gets the last requests of the session, the names of your installed apps, and the output of scripts you approve. In the Claude app, Claude gets what the extension's tools return. Answers that HeyPC reads aloud stay on your PC on their way from the extension to the window.
 - **PowerShell scripts from Claude never run on their own.** HeyPC shows you the whole script, and you have to click "Run". The same goes for shutting down and restarting, and it also holds in the Claude app. You cannot confirm by voice, because a video could say "yes" too.
-- **"Send it" only works** within 60 seconds after HeyPC filled in a chat, and only while the Claude app is in front.
+- **"Send it" only works** within 60 seconds after HeyPC filled in a chat, and only while the Claude app is in front. For Discord, the same chat still has to be open.
+- **Discord messages are never sent on their own,** not even when Claude writes them. HeyPC types into the normal Discord app and needs neither your password nor a token.
 - **All other actions run at once**, even if someone else in the room says them.
 - An API key is stored encrypted (Windows DPAPI) in `config.json` next to the app and is never committed.
 
@@ -96,7 +106,8 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 - Tested mostly with synthetic voices. Feedback with real voices and microphones is welcome.
 - Whisper has only been tested with German sentences.
 - Unusual game names are not always understood. Whisper helps a lot here.
-- Playlists work with the Apple Music app for Windows only. HeyPC presses its buttons, so an update of that app can break this.
+- Playlists work with the Spotify and Apple Music apps for Windows, single songs with Spotify only. HeyPC presses the buttons in these apps, so an update of them can break this.
+- Discord finds people by the way the name is spelled. HeyPC writes nothing when the chat that opens has a different name.
 - Loud music or videos interfere with recognition.
 
 ## Development
@@ -115,7 +126,11 @@ The self test lets the Windows voices speak commands into audio files and sends 
 | `src/Commands.cs` | Built-in commands in both languages |
 | `src/AppIndex.cs`, `src/Steam.cs` | Finds installed apps and Steam games |
 | `src/Names.cs` | Finds the name that was meant |
-| `src/AppleMusic.cs` | Plays playlists in the Apple Music app |
+| `src/AppleMusic.cs`, `src/Spotify.cs` | Plays playlists and songs in these apps |
+| `src/Media.cs` | Finds out what is playing, pauses and continues it |
+| `src/Discord.cs` | Fills in Discord messages |
+| `src/Speaker.cs` | Speaks with the Windows voices |
+| `src/Desktop.cs` | Windows of other programs |
 | `src/ClaudeApp.cs` | Hands sentences to the Claude app |
 | `src/McpServer.cs`, `extension/` | Extension for the Claude app (`HeyPC.exe --mcp`) |
 | `src/ReadAloud.cs` | Brings answers from the chat to the window that reads them |

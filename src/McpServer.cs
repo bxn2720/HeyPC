@@ -63,6 +63,14 @@ namespace HeyPC
             return v.ToString();
         }
 
+        static readonly string[] Apps = { "any", "Spotify", "Apple Music" };
+
+        static string AppOf(Dictionary<string, object> args)
+        {
+            object app;
+            return args.TryGetValue("app", out app) && Apps.Skip(1).Contains(app as string) ? (string)app : "";
+        }
+
         static List<Tool> MakeTools()
         {
             return new List<Tool>
@@ -85,22 +93,34 @@ namespace HeyPC
                 new Tool { Name = "set_volume", Title = "Set the volume", Description = "Sets the system volume.",
                     Inputs = { { "percent", new Dictionary<string, object> { { "type", "integer" }, { "minimum", 0 }, { "maximum", 100 } } } },
                     ToCommand = a => new Command("volume_set", Get(a, "percent")) },
-                new Tool { Name = "press_media_key", Title = "Control music and videos", Description = "Presses a media key on the keyboard.",
-                    Inputs = { { "key", Text("Key", "play_pause", "next", "previous", "mute") } },
+                new Tool { Name = "press_media_key", Title = "Control music and videos", Description = "Pauses, continues or skips what is playing. pause picks music or video by the window in front.",
+                    Inputs = { { "key", Text("What to do", "play_pause", "pause", "pause_music", "pause_video", "continue", "next", "previous", "shuffle_on", "shuffle_off", "mute") } },
                     ToCommand = a =>
                     {
                         switch (Get(a, "key"))
                         {
                             case "play_pause": return new Command("media_playpause");
+                            case "pause": return new Command("media_pause");
+                            case "pause_music": return new Command("media_pause", "music");
+                            case "pause_video": return new Command("media_pause", "video");
+                            case "continue": return new Command("media_play");
+                            case "shuffle_on": return new Command("shuffle_on");
+                            case "shuffle_off": return new Command("shuffle_off");
                             case "next": return new Command("media_next");
                             case "previous": return new Command("media_prev");
                             case "mute": return new Command("mute_toggle");
                         }
                         throw new UserError("Unknown key");
                     } },
-                new Tool { Name = "play_playlist", Title = "Play a playlist", Description = "Plays one of the user's playlists in the Apple Music app. Starts the app if needed.",
-                    Inputs = { { "name", Text("Name of the playlist") }, { "order", Text("Order of the songs", "normal", "shuffle") } },
-                    ToCommand = a => new Command(Get(a, "order") == "shuffle" ? "shuffle_playlist" : "play_playlist", Get(a, "name")) },
+                new Tool { Name = "play_playlist", Title = "Play a playlist", Description = "Plays one of the user's playlists in Spotify or Apple Music. Starts the app if needed.",
+                    Inputs = { { "name", Text("Name of the playlist") }, { "order", Text("Order of the songs", "normal", "shuffle") }, { "app", Text("Which app. any: the one in use", Apps) } },
+                    ToCommand = a => new Command(Get(a, "order") == "shuffle" ? "shuffle_playlist" : "play_playlist", Get(a, "name"), AppOf(a)) },
+                new Tool { Name = "play_song", Title = "Play a song", Description = "Searches a song, an artist or an album in Spotify and plays it. Starts the app if needed.",
+                    Inputs = { { "name", Text("'Title by Artist', a title or an artist") } },
+                    ToCommand = a => new Command("play_song", Get(a, "name"), "Spotify") },
+                new Tool { Name = "write_discord_message", Title = "Write a Discord message", Description = "Opens a chat in the Discord app and fills in a message. It is not sent: tell the user to check it and press Enter in Discord.",
+                    Inputs = { { "recipient", Text("Name of the person, or 'channel NAME'") }, { "text", Text("The message") } },
+                    ToCommand = a => new Command("discord_message", Get(a, "recipient").Replace("|", " ") + " | " + Get(a, "text")) },
                 new Tool { Name = "save_screenshot", Title = "Save a screenshot", Description = "Saves a screenshot in Pictures\\HeyPC. The image is not returned.", ToCommand = a => new Command("screenshot") },
                 new Tool { Name = "show_desktop", Title = "Show the desktop", Description = "Minimizes all windows.", ToCommand = a => new Command("show_desktop") },
                 new Tool { Name = "lock_pc", Title = "Lock the PC", Description = "Locks the screen.", ToCommand = a => new Command("lock_pc") },

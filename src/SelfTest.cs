@@ -55,6 +55,12 @@ namespace HeyPC
             return failed == 0 ? 0 : 1;
         }
 
+        static string All(CommandParser parser, string text)
+        {
+            List<Command> all = parser.ParseAll(text);
+            return all == null ? "-" : string.Join(" + ", all);
+        }
+
         static void Check(string name, string expected, string actual)
         {
             bool ok = expected == actual;
@@ -83,11 +89,7 @@ namespace HeyPC
             try
             {
                 Out.AppendLine("== English commands");
-                Action<string, string> t = (text, expected) =>
-                {
-                    Command c = parser.Parse(text);
-                    Check(text, expected, c == null ? "-" : c.ToString());
-                };
+                Action<string, string> t = (text, expected) => Check(text, expected, All(parser, text));
                 t("Please open Chrome.", "open_app: Google Chrome");
                 t("open the calculator", "open_app: Rechner");
                 t("open my documents folder", "open_folder: Documents");
@@ -98,12 +100,23 @@ namespace HeyPC
                 t("search YouTube for cats", "youtube_search: cats");
                 t("type Hello world", "type_text: Hello world");
                 t("What’s the time?", "tell_time");
-                t("send it", "send_to_claude");
+                t("send it", "send");
                 t("play Hollow Knight on Steam", "open_app: Hollow Knight");
                 t("play my workout playlist", "play_playlist: workout");
                 t("play my workout playlist on shuffle", "shuffle_playlist: workout");
-                t("shuffle my workout playlist on Apple Music", "shuffle_playlist: workout");
-                t("play the playlist Road Trip on Apple Music", "play_playlist: Road Trip");
+                t("shuffle my workout playlist on Apple Music", "shuffle_playlist: workout @Apple Music");
+                t("play the playlist Road Trip on Apple Music", "play_playlist: Road Trip @Apple Music");
+                t("open Spotify and Discord", "open_app: Spotify + open_app: Discord");
+                t("open Spotify, Discord and YouTube", "open_app: Spotify + open_app: Discord + open_url: https://www.youtube.com");
+                t("pause the video", "media_pause: video");
+                t("stop the music", "media_pause: music");
+                t("pause Spotify", "media_pause: Spotify");
+                t("continue the video", "media_play: video");
+                t("play Yellow Submarine by The Beatles on Spotify", "play_song: Yellow Submarine by The Beatles @Spotify");
+                t("play something nice", "-");
+                t("shuffle on", "shuffle_on");
+                t("write Alex on Discord that I am late", "discord_message: Alex | I am late");
+                t("send a message to Alex on Discord: see you soon", "discord_message: Alex | See you soon");
                 t("tell me a joke", "-");
 
                 foreach (string word in new[] { "Claude", "Computer" })
@@ -139,7 +152,7 @@ namespace HeyPC
             Check("link", "claude://claude.ai/new?q=Gr%C3%B6%C3%9Fe%20%26%20x%3D1%0A%0A(Gesprochen%20%C3%BCber%20HeyPC)", ClaudeApp.Link("Größe & x=1", false));
             Check("link asks to read aloud", "True", ClaudeApp.Link("Hallo", true).Contains("read_aloud").ToString());
             Check("nothing to send", "Es gibt gerade nichts zum Absenden.", Error(() => new ClaudeApp().Send()));
-            Check("Claude cannot send by itself", "False", Command.Types.Contains(Command.SendToClaude).ToString());
+            Check("Claude cannot send by itself", "False", Command.Types.Contains(Command.Send).ToString());
         }
 
         static void TestExtension(AppIndex apps)
@@ -183,18 +196,14 @@ namespace HeyPC
         static void TestParser(CommandParser parser)
         {
             Out.AppendLine("== Parser");
-            Action<string, string> t = (text, expected) =>
-            {
-                Command c = parser.Parse(text);
-                Check(text, expected, c == null ? "-" : c.ToString());
-            };
+            Action<string, string> t = (text, expected) => Check(text, expected, All(parser, text));
             t("öffne Chrome", "open_app: Google Chrome");
             t("Bitte öffne den Taschenrechner.", "open_app: Rechner");
             t("mach Spotify auf", "open_app: Spotify");
             t("öffne Paint", "open_app: Paint");
             t("öffne den Ordner Downloads", "open_folder: Downloads");
             t("öffne meine Bilder", "open_folder: Pictures");
-            t("absenden", "send_to_claude");
+            t("absenden", "send");
             t("öffne YouTube", "open_url: https://www.youtube.com");
             t("öffne Quatschprogramm", "-");
             t("öffne den Rechler.", "open_app: Rechner");
@@ -202,7 +211,7 @@ namespace HeyPC
             t("schließe Diskort", "close_app: Discord");
             t("öffne Print", "open_app: Paint");
             t("öffne Pain", "-");
-            t("öffne Discord und danach Spotify", "-");
+            t("öffne Discord und danach Spotify", "open_app: Discord + open_app: Spotify");
             t("Start the Battlefield 6 über Steam.", "open_app: Battlefield 6");
             t("starte das Spiel Battlefield auf Steam", "open_app: Battlefield 6");
             t("Battlefield sechs über Steam starten", "open_app: Battlefield 6");
@@ -222,29 +231,110 @@ namespace HeyPC
             t("starte Tetris über Steam", "open_app: Tetris");
             t("schließe Battlefield", "close_app: Battlefield 6");
             t("öffne Steam", "-");
-            t("Spiel meine Sommer-Playlist auf Apple Music ab.", "play_playlist: Sommer");
+            t("Spiel meine Sommer-Playlist auf Apple Music ab.", "play_playlist: Sommer @Apple Music");
             t("spiele die Playlist Sommer ab", "play_playlist: Sommer");
-            t("Starte die Playliste Top Hits über Apple Musik", "play_playlist: Top Hits");
-            t("spiel Jazz auf Apple Music", "play_playlist: Jazz");
+            t("Starte die Playliste Top Hits über Apple Musik", "play_playlist: Top Hits @Apple Music");
+            t("spiel Jazz auf Apple Music", "play_song: Jazz @Apple Music");
             t("Sommer Playlist abspielen", "play_playlist: Sommer");
             t("spiel meine Playlist", "-");
-            t("Spiele, meine Sommer Playlists auf Shuffle auf Apple Music gab.", "shuffle_playlist: Sommer");
-            t("Spiel meine Sommer-Playlist auf Apple Music auf Shuffle ab", "shuffle_playlist: Sommer");
+            t("Spiele, meine Sommer Playlists auf Shuffle auf Apple Music gab.", "shuffle_playlist: Sommer @Apple Music");
+            t("Spiel meine Sommer-Playlist auf Apple Music auf Shuffle ab", "shuffle_playlist: Sommer @Apple Music");
             t("spiel die Playlist Top Hits im Shuffle-Modus", "shuffle_playlist: Top Hits");
             t("Spiele Sommer auf Shuffle.", "shuffle_playlist: Sommer");
-            t("Spiele meine Sommer-Playlist auf Schaffal auf Apple Music ab.", "shuffle_playlist: Sommer");
-            t("starte die Playlist-Jazz auf Apple Music.", "play_playlist: Jazz");
+            t("Spiele meine Sommer-Playlist auf Schaffal auf Apple Music ab.", "shuffle_playlist: Sommer @Apple Music");
+            t("starte die Playlist-Jazz auf Apple Music.", "play_playlist: Jazz @Apple Music");
             t("shuffle meine Sommer Playlist", "shuffle_playlist: Sommer");
             t("spiel meine Jazz Playlist zufällig ab", "shuffle_playlist: Jazz");
-            t("spiel meine Sommer Playlist auf Schaffel auf Apple Music ab", "shuffle_playlist: Sommer");
-            t("spiel die Sommer Playlist auf Spotify", "-");
-            t("spiel Musik", "media_playpause");
-            t("spiel weiter", "media_playpause");
+            t("spiel meine Sommer Playlist auf Schaffel auf Apple Music ab", "shuffle_playlist: Sommer @Apple Music");
+            t("spiel die Sommer Playlist auf Spotify", "play_playlist: Sommer @Spotify");
+            t("spiel Musik", "media_play: music");
+            t("spiel weiter", "media_play");
             Check("playlist, badly heard", "Sommer ", AppleMusic.Choose("Sommar", new[] { "Jazz", "Sommer ", "Top", "Top Hits" }) ?? "-");
             Check("playlist, unknown", "-", AppleMusic.Choose("Party", new[] { "Jazz", "Sommer", "Top", "Top Hits" }) ?? "-");
             Check("half downloaded games are left out", "7", TestGames().Count.ToString());
             Check("spelling", "öffne YouTube", CommandParser.Spell("öffne Juhtjuhb"));
             t("schließe Discord", "close_app: Discord");
+            Out.AppendLine("== Several commands");
+            t("Öffne Spotify und Discord.", "open_app: Spotify + open_app: Discord");
+            t("öffne Discord und deiner Spotify.", "open_app: Discord + open_app: Spotify");
+            t("öffne Spotify, Discord und YouTube", "open_app: Spotify + open_app: Discord + open_url: https://www.youtube.com");
+            t("mach Spotify und Discord auf", "open_app: Spotify + open_app: Discord");
+            t("mach Spotify und Discord zu", "close_app: Spotify + close_app: Discord");
+            t("Spotify und Discord öffnen", "open_app: Spotify + open_app: Discord");
+            t("schließe Discord und mach lauter", "close_app: Discord + volume_up");
+            t("schließe Discord und Spotify", "close_app: Discord + close_app: Spotify");
+            t("öffne Spotify und spiel meine Sommer Playlist auf Shuffle", "open_app: Spotify + shuffle_playlist: Sommer @Spotify");
+            t("öffne Spotify und dann Quatschprogramm", "-");
+            t("öffne Discord und schreibe Alex auf Discord, ich komme und bringe Kuchen mit", "open_app: Discord + discord_message: Alex | Ich komme und bringe Kuchen mit");
+            t("schreibe Hallo und öffne Discord", "type_text: Hallo und öffne Discord");
+            t("suche nach Brot und Butter", "web_search: Brot und Butter");
+            t("suche nach Katzen und öffne Discord", "web_search: Katzen + open_app: Discord");
+            t("spiel Katz und Maus", "play_song: Katz und Maus");
+            t("spiel die Playlist Sommer und mach lauter", "play_playlist: Sommer + volume_up");
+            Out.AppendLine("== Pause and music");
+            t("Pause", "media_pause");
+            t("Pause die Musik.", "media_pause: music");
+            t("halte die Musik an", "media_pause: music");
+            t("Halt mal bitte die Musik an", "media_pause: music");
+            t("stopp die Musik", "media_pause: music");
+            t("mach die Musik aus", "media_pause: music");
+            t("pausiere das Video", "media_pause: video");
+            t("Pausier mal kurz das YouTube-Video.", "media_pause: video");
+            t("halte das Video auf YouTube an", "media_pause: video");
+            t("pausiere Spotify", "media_pause: Spotify");
+            t("stoppe Apple Music", "media_pause: Apple Music");
+            t("stopp", "media_pause");
+            t("pausiere meinen Mietvertrag", "-");
+            t("mach das Licht an", "-");
+            t("mach das Licht aus", "-");
+            t("spiel das Video weiter", "media_play: video");
+            t("mach die Musik wieder an", "media_play: music");
+            t("lass Spotify weiterlaufen", "media_play @Spotify");
+            t("spiel Musik auf Spotify", "media_play @Spotify");
+            t("nächstes Lied", "media_next");
+            t("Shuffle an", "shuffle_on");
+            t("mach Schaffel aus", "shuffle_off");
+            t("schalte Shuffle auf Spotify ein", "shuffle_on @Spotify");
+            t("Spiele Yellow Submarine von den Beatles auf Spotify ab.", "play_song: Yellow Submarine von den Beatles @Spotify");
+            t("spiel das Lied Yellow Submarine", "play_song: Yellow Submarine");
+            t("spiel auf Spotify Yellow Submarine", "play_song: Yellow Submarine @Spotify");
+            t("spiel was von den Beatles", "play_song: den Beatles");
+            t("spiel meine Lieblingssongs Playlist auf Spotify", "play_playlist: Lieblingssongs @Spotify");
+            t("starte Sommer auf Spotify auf Shuffle", "shuffle_playlist: Sommer @Spotify");
+            t("spiel meine Sommerplaylist auf Spotify auf Shuffle", "shuffle_playlist: Sommer @Spotify");
+            t("spiel Yellow Submarine auf YouTube", "youtube_search: Yellow Submarine");
+            t("Spielwas von den Beatles.", "play_song: den Beatles");
+            t("öffnes Spotify und spiel meine Sommer-Playlist", "open_app: Spotify + play_playlist: Sommer @Spotify");
+            t("spiel mit mir", "-");
+            Check("from Claude", "play_song: Hey Jude by The Beatles @Spotify", Command.FromClaude("play_song", "Hey Jude by The Beatles on Spotify").ToString());
+            Check("button of a song", "Hey Jude|Hey Jude|Hey Jude||-", string.Join("|", new[] { "Hey Jude wiedergeben", "Play Hey Jude", "Hey Jude pausieren", "Play", "Mehr Optionen" }.Select(b => Spotify.Label(b) ?? "-")));
+            string title, artist;
+            Check("song and artist", "Hey Jude Beatles", Spotify.Query("Hey Jude von den Beatles", out title, out artist));
+            Check("right song", "2", Spotify.Best(new[] { "", "Hey Jude - Live", "Hey Jude" }, "Hey Jude", i => true).ToString());
+            Check("song with an extra", "1", Spotify.Best(new[] { "", "Hey Jude - Remastered" }, "Hey Jude", i => true).ToString());
+            Check("not the cover version", "2", Spotify.Best(new[] { "", "Hey Jude", "Hey Jude - Remastered" }, "Hey Jude", i => i == 2).ToString());
+            Check("artist not found", "1", Spotify.Best(new[] { "", "Hey Jude" }, "Hey Jude", i => false).ToString());
+            Check("only an artist", "0", Spotify.Best(new[] { "", "Hey Jude" }, "Beatles", i => true).ToString());
+            Check("favorites", "Lieblingssongs", Spotify.Choose("Lieblingslieder", new[] { "Sommer", "Lieblingssongs" }, true) ?? "-");
+            Check("song is no playlist", "-", Spotify.Choose("Sommar", new[] { "Sommer" }, false) ?? "-");
+            TestPlayers();
+            Out.AppendLine("== Discord");
+            t("schreib Alex auf Discord ich komme gleich", "discord_message: Alex | Ich komme gleich");
+            t("Schreibe Alex auf Discord, dass ich heute später komme.", "discord_message: Alex | Ich komme heute später");
+            t("schick eine Nachricht an Alex auf Discord: bin gleich da", "discord_message: Alex | Bin gleich da");
+            t("schreib auf Discord an Alex, bin gleich da", "discord_message: Alex | Bin gleich da");
+            t("Schreibe Alex auf Discord. Ich bin gleich da.", "discord_message: Alex | Ich bin gleich da");
+            t("sag Alex über Discord Bescheid, wir fangen an", "discord_message: Alex | Bescheid, wir fangen an");
+            t("schreibe Alex eine Nachricht auf Diskord", "discord_message: Alex");
+            t("öffne den Chat mit Alex auf Discord", "discord_message: Alex");
+            t("schreibe Alex, bin gleich da", "type_text: Alex, bin gleich da");
+            Check("chat with a person", "Alex", Discord.Chat("(3) @Alex - Discord"));
+            Check("channel", "allgemein", Discord.Chat("#allgemein | Testserver - Discord"));
+            Check("name with an extra", "True", Discord.Fits("@Alex_2000 - Discord", "Alex").ToString());
+            Check("somebody else", "False", Discord.Fits("@Kim - Discord", "Alex").ToString());
+            Check("no chat", "False", Discord.Fits("Freunde - Discord", "Alex").ToString());
+            Check("nothing written", "Es gibt gerade nichts zum Absenden.", Error(() => new Discord().Send()));
+            Out.AppendLine("== More");
             t("mach Discord zu", "close_app: Discord");
             t("Lautstärke auf 50 Prozent", "volume_set: 50");
             t("stelle die Lautstärke auf 900", "volume_set: 100");
@@ -258,6 +348,30 @@ namespace HeyPC
             t("wie spät ist es?", "tell_time");
             t("erzähl mir einen Witz", "-");
             t("", "-");
+        }
+
+        /// <summary>Which of several players is meant.</summary>
+        static void TestPlayers()
+        {
+            Func<string, bool, bool, Player> p = (id, playing, front) => new Player { Id = id, Playing = playing, Front = front };
+            Action<string, string, Player> is_ = (name, expected, found) => Check(name, expected, found == null ? "-" : found.Id);
+            is_("video in front", "Brave", Media.Choose(new[] { p("Spotify.exe", true, false), p("Brave", true, true) }, "", true));
+            is_("game in front, video paused", "Spotify.exe", Media.Choose(new[] { p("Brave", false, false), p("Spotify.exe", true, false) }, "", true));
+            is_("game in front, both playing", "Spotify.exe", Media.Choose(new[] { p("Brave", true, false), p("Spotify.exe", true, false) }, "", true));
+            is_("browser in front, only music playing", "Spotify.exe", Media.Choose(new[] { p("Brave", false, true), p("Spotify.exe", true, false) }, "", true));
+            is_("the video, music in front", "Brave", Media.Choose(new[] { p("Spotify.exe", true, true), p("Brave", true, false) }, "video", true));
+            is_("the music, video in front", "Spotify.exe", Media.Choose(new[] { p("Brave", true, true), p("Spotify.exe", true, false) }, "music", true));
+            is_("music in the browser", "Brave", Media.Choose(new[] { p("Brave", true, false) }, "music", true));
+            is_("no video", "-", Media.Choose(new[] { p("Spotify.exe", true, false) }, "video", true));
+            is_("nothing plays", "-", Media.Choose(new[] { p("Spotify.exe", false, false) }, "", true));
+            is_("a certain app", "AppleInc.AppleMusicWin!App", Media.Choose(new[] { p("Spotify.exe", true, true), p("AppleInc.AppleMusicWin!App", true, false) }, "Apple Music", true));
+            is_("continue what was paused by voice", "Brave", Media.Choose(new[] { p("Spotify.exe", false, false), p("Brave", false, false) }, "", false, "Brave"));
+
+            foreach (string voice in Speaker.Voices("de-DE").DefaultIfEmpty(""))
+            {
+                double normal = Speaker.Seconds(Speaker.Make("Spotify ist pausiert.", voice, 1, "de-DE")), fast = Speaker.Seconds(Speaker.Make("Spotify ist pausiert.", voice, 1.5, "de-DE"));
+                Check("voice " + voice, "True", (normal > 0.8 && normal < 5 && fast < normal).ToString());
+            }
         }
 
         static void TestWhisperText(CommandParser parser)
@@ -300,20 +414,26 @@ namespace HeyPC
                 {
                     HeardEventArgs h = Listen(voice, spoken);
                     if (h == null || h.Audio == null) { Check("\"" + spoken + "\"", expected, h == null ? "ignored" : "no audio"); return; }
-                    if (!h.CheckWakeWord && h.UnclearGuess == null && !Whisper.ShouldHear(h, parser)) { Check("\"" + spoken + "\" (at once)", expected, parser.Parse(h.Text).ToString()); return; }
+                    if (!h.CheckWakeWord && h.UnclearGuess == null && !Whisper.ShouldHear(h, parser)) { Check("\"" + spoken + "\" (at once)", expected, All(parser, h.Text)); return; }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     string text = whisper.Understand(h, config.AllWakeWords(), parser);
                     Out.AppendLine("      Windows \"" + h.Text + "\", Whisper \"" + text + "\", " + watch.ElapsedMilliseconds + " ms" + (h.CheckWakeWord ? ", wake word checked" : ""));
                     if (text == null) { Check("\"" + spoken + "\"", expected, "ignored"); return; }
-                    Command c = parser.Parse(text);
-                    string got = c != null ? c.ToString() : text.TrimEnd('.', '?', '!');
+                    string all = All(parser, text), got = all != "-" ? all : text.TrimEnd('.', '?', '!');
                     // Upper and lower case after "schreibe" is a matter of taste.
                     Check("\"" + spoken + "\"", expected, got.Equals(expected, StringComparison.CurrentCultureIgnoreCase) ? expected : got);
                 };
                 t("Claude, suche auf YouTube nach Minecraft Tutorial", "youtube_search: Minecraft Tutorial");
                 t("Claude, schreibe Hallo Mama, ich komme heute später nach Hause", "type_text: Hallo Mama, ich komme heute später nach Hause");
                 t("Claude, wie viel Speicherplatz habe ich noch auf der Festplatte", "wie viel Speicherplatz habe ich noch auf der Festplatte");
-                t("Claude, öffne Discord und danach Spotify", "öffne Discord und danach Spotify");
+                t("Claude, öffne Discord und danach Spotify", "open_app: Discord + open_app: Spotify");
+                t("Claude, öffne Spotify und Discord", "open_app: Spotify + open_app: Discord");
+                t("Claude, halte die Musik an", "media_pause: music");
+                t("Claude, pausiere das Video", "media_pause: video");
+                t("Claude, Pause", "media_pause");
+                t("Claude, spiele Atemlos von Helene Fischer auf Spotify ab", "play_song: Atemlos von Helene Fischer @Spotify");
+                t("Claude, spiel meine Sommer Playlist auf Spotify auf Shuffle", "shuffle_playlist: Sommer @Spotify");
+                t("Claude, schreibe Alex auf Discord, dass ich heute später komme", "discord_message: Alex | Ich komme heute später");
                 t("Claude, öffne Spotify", "open_app: Spotify");
                 t("Klaus öffnet den Laden heute später", "ignored");
                 t("Klaus, schließe bitte die Tür", "ignored");

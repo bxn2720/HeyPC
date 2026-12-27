@@ -20,6 +20,10 @@ namespace HeyPC
         /// <summary>false: free-form commands go to the Claude app. true: to the Claude API with a key.</summary>
         public bool UseApi { get; set; }
         public bool SpeakReplies { get; set; }
+        /// <summary>Name of the voice, or "" for the one that fits the language.</summary>
+        public string Voice { get; set; }
+        /// <summary>How fast it speaks: 1 is normal.</summary>
+        public double VoiceSpeed { get; set; }
         /// <summary>0..1 - higher means fewer false activations, but you have to speak more clearly.</summary>
         public double MinConfidence { get; set; }
         /// <summary>Claude API key, encrypted for the current Windows user (DPAPI).</summary>
@@ -32,6 +36,8 @@ namespace HeyPC
             WakeVariants = SuggestVariants(WakeWord, Culture);
             Model = "claude-opus-5-6";
             SpeakReplies = true;
+            Voice = "";
+            VoiceSpeed = 1;
             MinConfidence = 0.55;
             ApiKeyProtected = "";
         }

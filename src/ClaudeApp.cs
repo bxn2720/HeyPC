@@ -12,7 +12,8 @@ namespace HeyPC
     public class ClaudeApp
     {
         static readonly TimeSpan SendWindow = TimeSpan.FromSeconds(60);
-        DateTime openedAt = DateTime.MinValue;
+        /// <summary>When a chat was filled in that is not sent yet.</summary>
+        public DateTime OpenedAt = DateTime.MinValue;
 
         public static bool Installed
         {
@@ -32,7 +33,7 @@ namespace HeyPC
         public void Open(string text, bool readAloud)
         {
             Process.Start(Link(text, readAloud));
-            openedAt = DateTime.Now;
+            OpenedAt = DateTime.Now;
         }
 
         /// <summary>
@@ -41,12 +42,12 @@ namespace HeyPC
         /// </summary>
         public string Send()
         {
-            if (DateTime.Now - openedAt > SendWindow)
+            if (DateTime.Now - OpenedAt > SendWindow)
                 throw new UserError(L.T("There is nothing to send.", "Es gibt gerade nichts zum Absenden."));
-            if (!string.Equals(Executor.ForegroundProcess(), "Claude", StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(Desktop.ProcessOf(Desktop.Front), "Claude", StringComparison.OrdinalIgnoreCase))
                 throw new UserError(L.T("Click into the Claude app first.", "Klick zuerst in die Claude-App."));
-            openedAt = DateTime.MinValue;
-            Executor.PressEnter();
+            OpenedAt = DateTime.MinValue;
+            Executor.Press(0x0D);
             return L.T("Sent.", "Abgeschickt.");
         }
     }

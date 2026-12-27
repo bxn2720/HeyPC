@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace HeyPC
@@ -78,7 +80,8 @@ namespace HeyPC
 
         public event EventHandler Saved;
 
-        public SettingsPage(Config config)
+        /// <param name="listen">Plays a sample with this voice and speed.</param>
+        public SettingsPage(Config config, Action<string, double> listen)
         {
             Dock = DockStyle.Fill;
             AutoScroll = true;
@@ -102,12 +105,38 @@ namespace HeyPC
             Title(t, L.T("Voice and language", "Stimme und Sprache"));
             var speak = new CheckBox { Text = L.T("Read answers aloud", "Antworten vorlesen"), Checked = config.SpeakReplies, AutoSize = true };
             t.Controls.Add(speak);
+            var voices = new List<string> { "" };
+            voices.AddRange(Speaker.Voices(config.Culture));
+            Func<string, ComboBox> list = label =>
+            {
+                t.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(0, 10, 0, 2) });
+                var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel, ForeColor = Theme.Text, Width = 260, AccessibleName = label };
+                t.Controls.Add(box);
+                return box;
+            };
+            var voice = list(L.T("Voice", "Stimme"));
+            voice.Items.Add(L.T("Automatic", "Automatisch"));
+            foreach (string name in voices.Skip(1)) voice.Items.Add(name.Replace("Microsoft ", ""));
+            voice.SelectedIndex = Math.Max(0, voices.IndexOf(config.Voice ?? ""));
+            var speeds = new[] { 0.8, 1, 1.25, 1.5 };
+            var speed = list(L.T("Speed", "Tempo"));
+            speed.Items.AddRange(L.T("Slow|Normal|Fast|Very fast", "Langsam|Normal|Schnell|Sehr schnell").Split('|'));
+            speed.SelectedIndex = Math.Max(0, Array.FindLastIndex(speeds, s => s <= config.VoiceSpeed + 0.01));
+            var tryIt = Theme.Button(L.T("Listen", "Anhören"));
+            tryIt.Click += (s, e) => listen(voices[voice.SelectedIndex], speeds[speed.SelectedIndex]);
+            var more = Theme.Button(L.T("More voices …", "Weitere Stimmen …"));
+            more.Click += (s, e) => System.Diagnostics.Process.Start("ms-settings:speech");
+            var voiceButtons = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 8, 0, 0) };
+            voiceButtons.Controls.Add(tryIt);
+            voiceButtons.Controls.Add(more);
+            t.Controls.Add(voiceButtons);
+            t.Controls.Add(Help(L.T("More voices come from Windows: add them there under “Manage voices”, then restart HeyPC.", "Weitere Stimmen kommen von Windows: Füge sie dort unter „Stimmen verwalten“ hinzu und starte HeyPC neu.")));
             t.Controls.Add(new Label { Text = L.T("Language", "Sprache"), AutoSize = true, Margin = new Padding(0, 10, 0, 2) });
             var language = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel, ForeColor = Theme.Text, Width = 200, AccessibleName = L.T("Language", "Sprache") };
             language.Items.AddRange(new object[] { "English", "Deutsch" });
             language.SelectedIndex = config.Culture.StartsWith("de") ? 1 : 0;
             // Scrolling the page must not change the language or the slider.
-            foreach (Control c in new Control[] { language, sensitivity })
+            foreach (Control c in new Control[] { language, sensitivity, voice, speed })
                 c.MouseWheel += (s, e) => ((HandledMouseEventArgs)e).Handled = true;
             t.Controls.Add(language);
 
@@ -152,6 +181,8 @@ namespace HeyPC
                 config.UseApi = useApi.Checked;
                 config.MinConfidence = sensitivity.Value / 100.0;
                 config.SpeakReplies = speak.Checked;
+                config.Voice = voices[voice.SelectedIndex];
+                config.VoiceSpeed = speeds[speed.SelectedIndex];
                 if (removeKey.Checked) config.SetApiKey("");
                 if (key.Text.Trim().Length > 0) config.SetApiKey(key.Text);
                 key.Clear();

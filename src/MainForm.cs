@@ -5,7 +5,6 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Speech.Synthesis;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -22,7 +21,7 @@ namespace HeyPC
         readonly Executor executor;
         readonly Brain brain;
         readonly ClaudeApp claudeApp = new ClaudeApp();
-        readonly SpeechSynthesizer synth = new SpeechSynthesizer();
+        readonly Speaker speaker;
         readonly Timer awakeTimer = new Timer { Interval = AwakeSeconds * 1000 };
 
         readonly Orb orb = new Orb { Size = new Size(60, 60), Margin = new Padding(0, 0, 14, 0) };
@@ -42,28 +41,27 @@ namespace HeyPC
         bool micOn = true, busy, checking, noticed, checkingNoticed, quitting;
         int moreTime;
         DateTime ignoreUntil = DateTime.MinValue;
-        Prompt reading;
+        object reading;
 
         public MainForm()
         {
             culture = config.Culture;
+            speaker = new Speaker(culture) { Voice = config.Voice ?? "", Rate = config.VoiceSpeed };
             apps = AppIndex.FromStartMenu();
             parser = new CommandParser(apps);
             executor = new Executor(apps);
             brain = new Brain(config, apps);
             waves = new Waves(() => busy || checkingNoticed ? WaveState.Thinking
                 : noticed || voice != null && voice.Awake ? WaveState.Listening
-                : synth.State == SynthesizerState.Speaking ? WaveState.Speaking : WaveState.Off);
+                : speaker.Speaking ? WaveState.Speaking : WaveState.Off);
             BuildUi();
 
             awakeTimer.Tick += (s, e) => NothingSaid();
-            synth.SpeakCompleted += (s, e) =>
+            speaker.Finished += said =>
             {
                 ignoreUntil = DateTime.Now.AddMilliseconds(400);
-                if (e.Prompt == reading) { reading = null; stopButton.Visible = false; }
+                if (said == reading) { reading = null; stopButton.Visible = false; }
             };
-            try { synth.SelectVoiceByHints(VoiceGender.NotSet, VoiceAge.NotSet, 0, new CultureInfo(config.Culture)); }
-            catch (Exception) { /* default voice */ }
 
             Shown += (s, e) =>
             {
@@ -131,7 +129,16 @@ namespace HeyPC
             log.EmptyText = L.T("Say “", "Sag „") + config.WakeWord + L.T("” and then what your PC should do.\nEverything you say and what happens appears here.", "“ und dann, was dein PC tun soll.\nHier steht alles, was du sagst und was passiert.");
             input.HandleCreated += (s, e) => SendMessage(input.Handle, 0x1501, new IntPtr(1), L.T("Or type a command …", "Oder tippe einen Befehl …"));
 
-            var settings = new SettingsPage(config);
+            var settings = new SettingsPage(config, (name, rate) =>
+            {
+                speaker.StopAll();
+                speaker.Voice = name;
+                speaker.Rate = rate;
+                speaker.Say(L.T("Hello, this is how I sound. Spotify is paused.", "Hallo, so klinge ich. Spotify ist pausiert."));
+                speaker.Voice = config.Voice ?? "";
+                speaker.Rate = config.VoiceSpeed;
+                waves.Look();
+            });
             settings.Saved += (s, e) => ApplySettings();
             commandsPage.Controls.Add(MakeCommands());
             settingsPage.Controls.Add(settings);
@@ -147,7 +154,7 @@ namespace HeyPC
             ShowPage(transcriptPage);
 
             stopButton.Visible = false;
-            stopButton.Click += (s, e) => synth.SpeakAsyncCancelAll();
+            stopButton.Click += (s, e) => speaker.StopAll();
             micButton.Click += (s, e) => ToggleMic();
             copy.Click += (s, e) => log.CopyAll();
             clear.Click += (s, e) => log.Clear();
@@ -162,7 +169,7 @@ namespace HeyPC
             var menu = new ContextMenuStrip();
             menu.Items.Add(L.T("Open", "Öffnen"), null, (s, e) => ShowWindow());
             menu.Items.Add(L.T("Microphone on/off", "Mikrofon an/aus"), null, (s, e) => ToggleMic());
-            menu.Items.Add(L.T("Stop reading", "Vorlesen stoppen"), null, (s, e) => synth.SpeakAsyncCancelAll());
+            menu.Items.Add(L.T("Stop reading", "Vorlesen stoppen"), null, (s, e) => speaker.StopAll());
             menu.Items.Add(L.T("Exit", "Beenden"), null, (s, e) => { quitting = true; Close(); });
             tray.Icon = Icon;
             tray.Text = "HeyPC";
@@ -177,7 +184,7 @@ namespace HeyPC
                 tray.Visible = false;
                 waves.Dispose();
                 if (voice != null) voice.Dispose();
-                synth.Dispose();
+                speaker.Dispose();
             };
         }
 
@@ -205,9 +212,11 @@ namespace HeyPC
             };
             string w = config.WakeWord;
             part(L.T("How it works", "So geht es"), L.T("Say “" + w + ", open the calculator” in one go. Or just “" + w + "”, wait for the sound and speak within 5 seconds.", "Sag „" + w + ", öffne den Rechner“ in einem Satz. Oder nur „" + w + "“, warte auf den Ton und sprich innerhalb von 5 Sekunden."));
-            part(L.T("Apps, folders, websites", "Apps, Ordner, Webseiten"), L.T("open / close Spotify\nopen Downloads\nopen YouTube", "öffne / schließe Spotify\nöffne Downloads\nöffne YouTube"));
-            part(L.T("Music", "Musik"), L.T("play the playlist Party on Apple Music\nplay my Party playlist on shuffle\npause · next song · previous song\nlouder · quieter · mute · volume to 50 percent", "spiel die Playlist Party auf Apple Music\nspiel meine Party-Playlist auf Shuffle\nPause · nächstes Lied · vorheriges Lied\nlauter · leiser · stumm · Lautstärke auf 50 Prozent"));
+            part(L.T("Apps, folders, websites", "Apps, Ordner, Webseiten"), L.T("open / close Spotify\nopen Spotify and Discord · open Spotify and play my Party playlist\nopen Downloads\nopen YouTube", "öffne / schließe Spotify\nöffne Spotify und Discord · öffne Spotify und spiel meine Party-Playlist\nöffne Downloads\nöffne YouTube"));
+            part(L.T("Pause", "Pause"), L.T("pause · continue: the video in front, otherwise the music\npause the video · pause the music · pause Spotify", "Pause · weiter: das Video im Vordergrund, sonst die Musik\npausiere das Video · halte die Musik an · pausiere Spotify"));
+            part(L.T("Music", "Musik"), L.T("play Yellow Submarine by The Beatles on Spotify\nplay my Party playlist on Spotify · on Apple Music\nplay my Party playlist on shuffle · shuffle on / off\nnext song · previous song\nlouder · quieter · mute · volume to 50 percent", "spiel Yellow Submarine von den Beatles auf Spotify\nspiel meine Party-Playlist auf Spotify · auf Apple Music\nspiel meine Party-Playlist auf Shuffle · Shuffle an / aus\nnächstes Lied · vorheriges Lied\nlauter · leiser · stumm · Lautstärke auf 50 Prozent"));
             part(L.T("Search and type", "Suchen und schreiben"), L.T("search for pizza recipes\nsearch YouTube for cats\ntype Hello world", "suche nach Pizzarezepten\nsuche auf YouTube nach Katzen\nschreibe Hallo Welt"));
+            part("Discord", L.T("write Alex on Discord: I am on my way\nThen press Enter there or say “" + w + ", send it”.", "schreib Alex auf Discord: bin gleich da\nDann drück dort Enter oder sag „" + w + ", absenden“."));
             part("PC", L.T("take a screenshot · show the desktop · lock the PC\nwhat time is it · what day is it\nshut down / restart the computer (asks first)", "mach einen Screenshot · zeig den Desktop · sperre den PC\nwie spät ist es · welcher Tag ist heute\nPC herunterfahren / neu starten (fragt vorher)"));
             part("Claude", L.T("Everything else goes to your Claude app. Then press Enter there or say “" + w + ", send it”.", "Alles andere geht an deine Claude-App. Drück dort Enter oder sag „" + w + ", absenden“."));
             string[] games = apps.Games.ToArray();
@@ -284,7 +293,7 @@ namespace HeyPC
         /// <summary>Do not listen to ourselves, and take one command at a time.</summary>
         bool Deaf
         {
-            get { return busy || synth.State == SynthesizerState.Speaking || DateTime.Now < ignoreUntil; }
+            get { return busy || speaker.Speaking || DateTime.Now < ignoreUntil; }
         }
 
         /// <summary>Reacts to the wake word at once, while the rest of the sentence is still being spoken.</summary>
@@ -403,14 +412,10 @@ namespace HeyPC
             SetStatus(L.T("One moment …", "Einen Moment …"), shown, Theme.Busy);
             try
             {
-                Command command = parser.Parse(text);
-                if (command != null && command.Type == Command.SendToClaude)
+                List<Command> commands = parser.ParseAll(text);
+                if (commands != null)
                 {
-                    Answer(claudeApp.Send());
-                }
-                else if (command != null)
-                {
-                    Answer(await Execute(command));
+                    await ExecuteAll(commands);
                 }
                 else if (!brain.Available && ClaudeApp.Installed)
                 {
@@ -447,8 +452,24 @@ namespace HeyPC
             }
         }
 
+        /// <summary>One answer for all. When one of them fails, the others still run.</summary>
+        async Task ExecuteAll(List<Command> commands)
+        {
+            string done = "", failed = "";
+            foreach (Command c in commands)
+            {
+                try { done += " " + await Execute(c); }
+                catch (UserError e) { failed += " " + e.Message; }
+            }
+            if (failed.Length == 0) { Answer(done.Trim()); return; }
+            if (done.Length > 0) log.Add(Bubble.Answer, "HeyPC", done.Trim());
+            log.Add(Bubble.Error, "HeyPC", failed.Trim());
+            Say((done + failed).Trim());
+        }
+
         async Task<string> Execute(Command c)
         {
+            if (c.Type == Command.Send) return executor.Discord.FilledAt > claudeApp.OpenedAt ? executor.Discord.Send() : claudeApp.Send();
             if (c.NeedsConfirmation && !ConfirmForm.Ask(this, c)) throw new OperationCanceledException();
             if (c.Type == "screenshot")
             {
@@ -469,8 +490,8 @@ namespace HeyPC
         {
             log.Add(Bubble.Answer, "Claude", text);
             if (!config.SpeakReplies) return "The user turned reading aloud off. Just answer in the chat.";
-            if (reading != null) synth.SpeakAsyncCancel(reading);
-            reading = synth.SpeakAsync(text);
+            if (reading != null) speaker.Stop(reading);
+            reading = speaker.Say(text);
             stopButton.Visible = true;
             waves.Look();
             return "HeyPC is reading it aloud.";
@@ -485,12 +506,14 @@ namespace HeyPC
         void Say(string text)
         {
             if (!config.SpeakReplies) return;
-            synth.SpeakAsync(text.Length > 300 ? text.Substring(0, 300) : text);
+            speaker.Say(text.Length > 300 ? text.Substring(0, 300) : text);
             waves.Look();
         }
 
         void ApplySettings()
         {
+            speaker.Voice = config.Voice ?? "";
+            speaker.Rate = config.VoiceSpeed;
             try { config.Save(); }
             catch (Exception e) { log.Add(Bubble.Error, "HeyPC", L.T("Settings not saved: ", "Einstellungen nicht gespeichert: ") + e.Message); }
             if (!busy && config.Culture == culture) StartVoice();
