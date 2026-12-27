@@ -28,8 +28,8 @@ namespace HeyPC
         int loudInRow;
         volatile bool cancel, wait, finish;
 
-        /// <summary>The wake word was heard just now. The sentence may still go on.</summary>
-        public event Action Spotted;
+        /// <summary>The wake word was probably heard just now, with the sound of it as WAV. The sentence may still go on.</summary>
+        public event Action<byte[]> Spotted;
         /// <summary>Nothing came after the wake word.</summary>
         public event Action OnlyWakeWord;
         /// <summary>A sentence is over: the recording as WAV, its length, and whether it contains the wake word.</summary>
@@ -110,7 +110,7 @@ namespace HeyPC
                 Begin();
                 // Someone who talks on without a pause has already begun the command.
                 loudAfter = recent.Skip(Math.Max(0, recent.Count - (int)(Delay / BlockSeconds) + 2)).Count(b => Math.Sqrt(b.Average(s => (double)s * s)) > Math.Max(60, floor * 2.5)) * BlockSeconds;
-                if (Spotted != null) Spotted();
+                if (Spotted != null) Spotted(ToWav(recent));
                 return;
             }
             if (state == State.Waiting)
@@ -143,10 +143,15 @@ namespace HeyPC
                 if (OnlyWakeWord != null) OnlyWakeWord();
                 return;
             }
-            var samples = new byte[phrase.Sum(b => b.Length) * 2];
+            if (Said != null) Said(ToWav(phrase), phrase.Sum(b => b.Length) / (double)WakeSpotter.Rate, withWord);
+        }
+
+        static byte[] ToWav(IEnumerable<short[]> blocks)
+        {
+            var samples = new byte[blocks.Sum(b => b.Length) * 2];
             int at = 0;
-            foreach (short[] b in phrase) { Buffer.BlockCopy(b, 0, samples, at, b.Length * 2); at += b.Length * 2; }
-            if (Said != null) Said(Wav.FromSamples(samples, WakeSpotter.Rate, 1), samples.Length / 2.0 / WakeSpotter.Rate, withWord);
+            foreach (short[] b in blocks) { Buffer.BlockCopy(b, 0, samples, at, b.Length * 2); at += b.Length * 2; }
+            return Wav.FromSamples(samples, WakeSpotter.Rate, 1);
         }
 
         void Begin()

@@ -18,8 +18,9 @@ namespace HeyPC
 
         const string Instructions =
             "Controls the user's Windows PC. Messages marked \"Spoken via HeyPC\" come from speech recognition: " +
-            "read them by sound and meaning, and carry them out with these tools. Use run_powershell only when no other tool fits; " +
-            "the user sees the script and has to approve it, so keep it short and readable. " +
+            "read them by sound and meaning, and carry them out with these tools right away, without asking whether you should. Look things up on the web yourself when needed. " +
+            "Use run_powershell only when no other tool fits. Scripts that only read, made of plain cmdlets such as Get-ChildItem, Sort-Object and Select-Object, usually run at once. " +
+            "The user sees all others first and has to approve them, so keep them short and readable. " +
             "Delete or overwrite only what the user explicitly asked for. Ask when it is unclear what was meant. " +
             "When a message asks for read_aloud, call it once as the last tool, also for a question back or when something failed, " +
             "and then write the answer in the chat as usual.";
@@ -132,7 +133,7 @@ namespace HeyPC
                         if (action != "shutdown" && action != "restart") throw new UserError("Unknown action");
                         return new Command(action);
                     }, Destructive = true },
-                new Tool { Name = "run_powershell", Title = "Run a PowerShell script", Description = "Runs a Windows PowerShell 5.1 script and returns its output. HeyPC shows the script to the user, who has to click Run.",
+                new Tool { Name = "run_powershell", Title = "Run a PowerShell script", Description = "Runs a Windows PowerShell 5.1 script and returns its output. HeyPC shows it to the user, who has to click Run, unless it only reads or the user has set that differently.",
                     Inputs = { { "script", Text("The script") } }, ToCommand = a => new Command("powershell", Get(a, "script")), Destructive = true }
             };
         }

@@ -302,7 +302,7 @@ namespace HeyPC
                 AudioHasWakeWord = hasWake,
                 CheckWakeWord = check
             };
-            if (!heard.WakeOnly) Attach(heard, r);
+            Attach(heard, r);
             foreach (var a in r.Alternates)
             {
                 string alt;

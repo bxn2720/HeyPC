@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "heypc",
   "display_name": "HeyPC",
-  "version": "0.1.2",
+  "version": "0.1.6",
   "description": "Lets Claude control this Windows PC: apps, folders, volume, music and more.",
-  "long_description": "Opens and closes apps, folders and websites, controls volume and music, saves screenshots and runs PowerShell scripts. PowerShell, shutdown and restart always show a HeyPC window first and only run after you click Run.",
+  "long_description": "Opens and closes apps, folders and websites, controls volume and music, saves screenshots and runs PowerShell scripts. Shutdown, restart and PowerShell scripts that could change something show a HeyPC window first and only run after you click Run. You can change that for scripts in HeyPC's settings.",
   "author": { "name": "bxn2720", "url": "https://github.com/bxn2720" },
   "repository": { "type": "git", "url": "https://github.com/bxn2720/HeyPC" },
   "license": "MIT",
@@ -30,7 +30,7 @@
     { "name": "show_desktop", "description": "Minimize all windows" },
     { "name": "lock_pc", "description": "Lock the PC" },
     { "name": "power", "description": "Shut down or restart, after a click" },
-    { "name": "run_powershell", "description": "Run a PowerShell script, after a click" }
+    { "name": "run_powershell", "description": "Run a PowerShell script, after a click if it could change something" }
   ],
   "compatibility": { "platforms": ["win32"] }
 }

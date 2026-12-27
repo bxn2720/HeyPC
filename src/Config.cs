@@ -34,8 +34,20 @@ namespace HeyPC
         /// <summary>Claude API key, encrypted for the current Windows user (DPAPI).</summary>
         public string ApiKeyProtected { get; set; }
 
+        /// <summary>Where the weather is meant when no place was named. The first place asked for is remembered.</summary>
+        public string Place { get; set; }
+        /// <summary>Send requests in the Claude app without a further word.</summary>
+        public bool AutoSend { get; set; }
+        /// <summary>When a script from Claude needs a click: Changes, Always or Never.</summary>
+        public string AskBefore { get; set; }
+
+        public const string Changes = "changes", Always = "always", Never = "never";
+
         public Config()
         {
+            Place = "";
+            AutoSend = true;
+            AskBefore = Changes;
             WakeWord = "Claude";
             Culture = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de" ? "de-DE" : "en-US";
             WakeVariants = SuggestVariants(WakeWord, Culture);

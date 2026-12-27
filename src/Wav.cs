@@ -5,6 +5,17 @@ namespace HeyPC
     static class Wav
     {
         /// <summary>Puts the header of a WAV file in front of 16 bit samples.</summary>
+        /// <summary>Half a second of silence before and after it. Whisper needs that for a single word.</summary>
+        public static byte[] WithSilence(byte[] wav)
+        {
+            // Only for the plain kind that FromSamples makes.
+            if (wav.Length < 44 || wav[36] != 'd' || wav[34] != 16) return wav;
+            int rate = System.BitConverter.ToInt32(wav, 24), channels = wav[22], silence = rate / 2 * channels * 2;
+            var samples = new byte[wav.Length - 44 + 2 * silence];
+            System.Buffer.BlockCopy(wav, 44, samples, silence, wav.Length - 44);
+            return FromSamples(samples, rate, channels);
+        }
+
         public static byte[] FromSamples(byte[] samples, int rate, int channels)
         {
             using (var stream = new MemoryStream())

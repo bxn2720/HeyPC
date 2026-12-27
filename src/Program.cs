@@ -12,7 +12,7 @@ namespace HeyPC
 {
     static class Program
     {
-        public const string Version = "0.1.2";
+        public const string Version = "0.1.6";
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
@@ -29,7 +29,7 @@ namespace HeyPC
             if (args.Length > 0 && args[0] == "--mcp")
             {
                 Application.EnableVisualStyles();
-                new McpServer(AppIndex.FromStartMenu(), c => ConfirmForm.Ask(null, c), text => ReadAloud.Send(ReadAloud.PipeName, text))
+                new McpServer(AppIndex.FromStartMenu(), c => !ReadAloud.NeedsClick(c, ReadAloud.AskBefore(ReadAloud.PipeName)) || ConfirmForm.Ask(null, c), text => ReadAloud.Send(ReadAloud.PipeName, text))
                     .Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
                 return 0;
             }

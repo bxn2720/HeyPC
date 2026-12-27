@@ -41,6 +41,8 @@ namespace HeyPC
                     TestClaude(apps);
                     TestClaudeApp();
                     TestExtension(apps);
+                    TestLookUp(parser);
+                    TestReadOnly();
                 }
                 if (all || part == "wake") TestWakeWord();
                 if (all || part == "whisper") TestWhisper(apps, parser);
@@ -188,13 +190,148 @@ namespace HeyPC
             string say = "{\"name\":\"read_aloud\",\"arguments\":{\"text\":\"**Größte** Datei:\\n- [Film](https://x.y)\\n- Bild\"}}";
             has("reading without HeyPC", "HeyPC is not open", call(say));
             var heard = new List<string>();
-            ReadAloud.Listen(pipe, text => { heard.Add(text); return "ok " + heard.Count; });
+            Check("careful without HeyPC", Config.Always, ReadAloud.AskBefore(pipe));
+            ReadAloud.Listen(pipe, text => { heard.Add(text); return "ok " + heard.Count; }, () => Config.Changes);
+            Check("setting for scripts", Config.Changes, ReadAloud.AskBefore(pipe));
+            Check("asking is not read aloud", "0", heard.Count.ToString());
             has("reading aloud", "\"text\":\"ok 1\"", call(say));
             has("reading again", "\"text\":\"ok 2\"", call(say));
             Check("read text", "Größte Datei: Film. Bild", heard.Count > 0 ? heard[0] : "-");
             has("nothing to read", "Missing argument", call("{\"name\":\"read_aloud\",\"arguments\":{\"text\":\" \"}}"));
             string cut = ReadAloud.Clean(string.Concat(System.Linq.Enumerable.Repeat("Das ist ein Satz. ", 100)));
             Check("long text ends after a sentence", "True", (cut.Length <= 1000 && cut.Length > 900 && cut.EndsWith("Satz.")).ToString());
+        }
+
+        /// <summary>Which questions and websites are understood. Nothing goes to the internet here.</summary>
+        static void TestLookUp(CommandParser parser)
+        {
+            Out.AppendLine("== What goes to Claude");
+            foreach (string s in new[] { "Warum ist der Himmel blau?", "erstelle eine Datei mit einer Einkaufsliste auf dem Desktop.", "wie viele Kalorien hat eine Banane?", "schreib mir eine kurze Geburtstagsnachricht für meine Oma.",
+                "erzähl mir einen Witz über Katzen", "bitte fass mir den Text zusammen", "kann man Avocados einfrieren?", "ich möchte einen Kuchen backen, was brauche ich", "wie weit ist der Mond von der Erde entfernt", "hilf mir bei den Hausaufgaben",
+                "räum meinen Desktop auf", "welcher Film läuft heute im Kino?", "in welchem Land liegt Prag?", "Sortiere meine Downloads nach Datum." }) Check("asks Claude: " + s, "True", Request.Is(s).ToString());
+            foreach (string s in new[] { "oder dein eigenes Wort.", "ich hab nur 4.", "Wer hat...", "Wer hat …", "", "ja genau", "Das habe ich auch gehört.", "Klar, kann man machen, aber das wird zu laut.", "Danke fürs Zuschauen.", "und Claudia waren im Kloster",
+                "den Klotz holen. Der Kloß war lecker.", "Ist halt so.", "Hat er gesagt.", "was?", "Na gut, dann halt nicht.", "Untertitel der Amara.org-Community", "Ich geh mal kurz aufs Klo.", "Kann sein, dass es klappt." }) Check("stays here: " + s, "False", Request.Is(s).ToString());
+            foreach (string s in new[] { "Wer hat...", "Wer hat", "wie hoch ist", "Wann wurde der", "öffne die", "erstelle mir eine", "erzähl mir was über", "bitte schreib", "Warum?", "spiel was von", "ich möchte, dass", "Was ist die?", "erinnere mich …" }) Check("asks again: " + s, "True", Request.Incomplete(s).ToString());
+            foreach (string s in new[] { "Warum ist der Himmel blau?", "erstelle eine Liste", "wie alt ist Alex", "oder dein eigenes Wort.", "ich hab nur 4.", "ja genau", "räum meinen Desktop auf", "mach das Licht an", "" }) Check("is whole: " + s, "False", Request.Incomplete(s).ToString());
+            foreach (string s in new[] { "öffne Spotify", "öffne Spotify und Discord", "mach die Musik aus", "mach lauter", "spiele meine Playlist Sommer auf Shuffle ab", "wie spät ist es", "wie wird das Wetter?", "halte die Musik an", "fahr den PC herunter", "drück Enter", "öffne die Downloads" }) Check("carried out at once: " + s, "False", Request.StopsShort(s).ToString());
+            foreach (string s in new[] { "Cloudware hat", "Kloster hat er." }) Check("garbled: " + s, "True", Request.Garbled(s).ToString());
+            foreach (string s in new[] { "Klaus und Claudia", "Klaus geht heim", "Die Cloud ist gerade laut und der Clown lacht", "" }) Check("not garbled: " + s, "False", Request.Garbled(s).ToString());
+            Check("asked for by name", "was hältst du davon", Request.ForClaude("frag Claude, was hältst du davon"));
+            Check("not asked for by name", "-", Request.ForClaude("frag mich mal was") ?? "-");
+            Out.AppendLine("== Is it the wake word?");
+            var claude = new Config { Culture = "de-DE" }.AllWakeWords();
+            foreach (string s in new[] { "Claude, wie", "Cloud, was ist die", "Klaut wie viele", "Claude.", "Cloud.", "gleich. Claude, öffne", "Klaude öffnet", "Cloudware hat.", "Clutch.", "Klotz.", "Klaus.", "Klaus, wie spät", "Kludge", "Klo, öffne", "Klar, wie wird das" }) Check(s, "True", Whisper.IsWakeWord(claude, s).ToString());
+            foreach (string s in new[] { "Die Cloud ist voll.", "kurz aufs Klo.", "Der klaut dir sonst", "Klaus und Claudia", "Claudia zeigt mir", "Claudius.", "Das Kleid ist klein,", "The cloud is loud.", "Ich glaube, dass Cloud,", "Der Kloß war lecker.", "halt nicht blöd gelaufen", "kurz den Klotz holen.", "Klar, mach ich.", "Klo.", "Klar.", "" }) Check("no: " + s, "False", Whisper.IsWakeWord(claude, s).ToString());
+            Out.AppendLine("== Talking about others");
+            Check("Klaus und Claudia", "True", Whisper.AboutOthers("Schuss, Klaus und Claudia waren im Kloster", "Klaus und Claudia waren im Kloster").ToString());
+            Check("Claude und ...", "True", Whisper.AboutOthers("und Claudia waren im Kloster", "").ToString());
+            Check("a request", "False", Whisper.AboutOthers("warum ist der Himmel blau?", "Klar, warum ist der Himmel blau?").ToString());
+            Check("a request without the word", "False", Whisper.AboutOthers("erstelle eine Datei und eine Liste", "Erstelle eine Datei und eine Liste").ToString());
+            Out.AppendLine("== Websites, facts, weather and this PC");
+            foreach (string row in new[]
+            {
+                "ruf die Rockstar Store Webseite auf => open_site Rockstar Store",
+                "Ruft die Rockstar-Store-Webseite auf. => open_site Rockstar-Store",
+                "öffne die Webseite von Media Markt => open_site Media Markt",
+                "geh auf die Seite der Deutschen Bahn => open_site Deutschen Bahn",
+                "geh auf Ebay Kleinanzeigen => open_site Ebay Kleinanzeigen",
+                "ruf Zalando auf => open_site Zalando",
+                "zeig mir die Webseite von Rockstar Games => open_site Rockstar Games",
+                "öffne heise.de => open_site heise.de",
+                "die Webseite von Nintendo aufrufen => -",
+                "Nintendo Webseite aufrufen => open_site Nintendo",
+                "geh auf YouTube => open_url https://www.youtube.com",
+                "geh schlafen => -",
+                "öffne eine neue Seite => -",
+                "wie hoch ist der Eiffelturm => fact height | Eiffelturm",
+                "was ist die Hauptstadt von Australien => fact capital | Australien",
+                "wie viele Einwohner hat Spanien => fact population | Spanien",
+                "wieviel Einwohner hat Berlin => fact population | Berlin",
+                "wer hat das Telefon erfunden => fact maker | Telefon",
+                "wer hat Minecraft entwickelt => fact maker | Minecraft",
+                "wann wurde Apple gegründet => fact founded | Apple",
+                "wann ist GTA 5 erschienen => fact released | GTA 5",
+                "wer ist Bundeskanzler => fact government | Deutschland",
+                "was ist ein schwarzes Loch => fact what | schwarzes Loch",
+                "was ist das => -",
+                "was ist los => -",
+                "was ist der Unterschied zwischen Wetter und Klima => -",
+                "was ist die Wurzel aus 16 => calculate",
+                "wann ist Albert Einstein geboren => person",
+                "wann ist Albert Einstein geworden => person",
+                "wurde Albert Einstein geboren => person",
+                "wann ist Joe Biden Präsident geworden => -",
+                "wie ist das Wetter => weather 0 | ",
+                "wie wird das Wetter morgen in Hamburg => weather 1 | Hamburg",
+                "wie wird morgen das Wetter => weather 1 | ",
+                "regnet es heute in Bad Tölz => weather 0 | Bad Tölz",
+                "brauche ich morgen einen Regenschirm => weather 1 | ",
+                "wie warm ist es draußen => weather 0 | ",
+                "wie warm ist die Sonne => -",
+                "regnet's heute in Berlin => weather 0 | Berlin",
+                "schreib mir eine kurze Geburtstagsnachricht für meine Oma => -",
+                "schreibe eine E-Mail an die Schule => -",
+                "schreibe eine Banane bitte => type_text eine Banane",
+                "welche fünf Dateien in meinen Downloads sind die größten => pc_info files | largest | 5 | Downloads",
+                "was sind die drei größten Dateien in meinen Dokumenten => pc_info files | largest | 3 | Documents",
+                "zeig mir die neuesten Downloads => pc_info files | newest | 5 | Downloads",
+                "was ist die größte Datei auf dem Desktop => pc_info files | largest | 1 | Desktop",
+                "wie viel Speicherplatz ist noch frei => pc_info disk",
+                "wie viel Akku habe ich noch => pc_info battery",
+                "seit wann läuft mein PC => pc_info uptime",
+                "wie lange läuft mein PC schon => pc_info uptime"
+            })
+            {
+                string[] r = row.Split(new[] { " => " }, StringSplitOptions.None);
+                List<Command> all = parser.ParseAll(r[0]);
+                string got = all == null ? "-" : string.Join(" + ", all.Select(c => (c.Type + " " + c.Value).TrimEnd('\r')));
+                bool typeOnly = !r[1].Contains(" ") && r[1] != "-";
+                Check(r[0], r[1], typeOnly ? got.Split(' ')[0] : got);
+            }
+            Check("a name that is no app", "Rockstar Store", Website.Guess("öffne Rockstar Store"));
+            Check("no website: a file", "-", Website.Guess("öffne die letzte Datei") ?? "-");
+            Check("no website: a request", "-", Website.Guess("öffne den Brief an Oma und lies ihn vor") ?? "-");
+            Check("address on the page", "https://store.rockstargames.com/de", "" + Website.Target("<meta content=\"0;URL=/l/?uddg=https%3A%2F%2Fstore.rockstargames.com%2Fde&amp;rut=1\">"));
+            Check("no other kinds of links", "", "" + Website.Target("uddg=file%3A%2F%2F%2Fc%3A%2Fx.exe"));
+
+            string folder = Path.Combine(Path.GetTempPath(), "HeyPC-" + Guid.NewGuid());
+            Directory.CreateDirectory(Path.Combine(folder, "sub"));
+            try
+            {
+                File.WriteAllBytes(Path.Combine(folder, "klein.txt"), new byte[10]);
+                File.WriteAllBytes(Path.Combine(folder, "sub", "groß.bin"), new byte[3000000]);
+                File.WriteAllBytes(Path.Combine(folder, "mittel.bin"), new byte[20480]);
+                Check("largest files", "groß.bin  ·  2,9 MB\nmittel.bin  ·  20 KB", PcInfo.Files(folder, "Downloads", "largest", 2).Text);
+                Check("spoken", "Die größte Datei ist groß mit 2,9 MB. Die anderen stehen oben am Bildschirm.", PcInfo.Files(folder, "Downloads", "largest", 2).Speech);
+            }
+            finally { Directory.Delete(folder, true); }
+        }
+
+        static void TestReadOnly()
+        {
+            Out.AppendLine("== Scripts that change nothing");
+            foreach (string s in new[]
+            {
+                "Get-ChildItem \"$env:USERPROFILE\\Downloads\" -File -Recurse | Sort-Object Length -Descending | Select-Object -First 5 Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}",
+                "gci ~\\Documents *.pdf | ? { $_.LastWriteTime -gt (Get-Date).AddDays(-7) } | ft Name,LastWriteTime",
+                "$d = Get-PSDrive C; \"{0:N1} GB\" -f ($d.Free / 1GB)",
+                "Get-Process | sort CPU -desc | select -First 3 2>$null",
+                "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime",
+                "foreach ($f in Get-ChildItem C:\\Games) { if ($f.PSIsContainer) { $f.Name } }"
+            }) Check(s, "True", ReadOnlyScript.Check(s).ToString());
+            foreach (string s in new[]
+            {
+                "Remove-Item a.txt", "Get-ChildItem | Remove-Item", "Get-ChildItem | % { $_.Delete() }", "Get-ChildItem | % Delete", "Get-Date > a.txt", "Get-Date | Out-File a.txt", "Set-Content a.txt b",
+                "(Get-Item a).Replace('b','c')", "(Get-Item a).IsReadOnly = $true", "$f = Get-Item a; $f.IsReadOnly++", "${C:\\a.txt} = 'x'", "& 'del' a", ". .\\a.ps1", "iex 'del a'", "cmd /c del a", "notepad", "C:\\a.exe",
+                "[IO.File]::Delete('a')", "[Diagnostics.Process]::Start('a')", "New-Object Net.WebClient", "Invoke-WebRequest https://example.com", "Get-Content \\\\server\\a", "Get-Process -ComputerName x", "Get-Process -c x",
+                "Get-Content ~\\.ssh\\id_rsa", "Get-ChildItem env:", "$env:GITHUB_TOKEN", "Get-Clipboard", "function gci { del a }; gci", "Set-Alias gci del", "Start-Process calc", "Stop-Process -Name a", "$ErrorActionPreference = 'Stop'; Get-Date",
+                "Get-Date $(del a)", "\"$(del a)\" | echo", "Get-ChildItem | select @{n='x';e={del $_}}", "Get-Date; }", "", "'hello'", "param($a = (del b)) Get-Date", "Get-Date | Tee-Object a.txt", "gci @a", "Get-Service | Stop-Service"
+            }) Check("asks: " + s, "False", ReadOnlyScript.Check(s).ToString());
+            var script = new Command("powershell", "Get-Date");
+            var delete = new Command("powershell", "Remove-Item a");
+            Check("click by setting", "False True True True False False", string.Join(" ", new[] { Config.Changes, Config.Always, Config.Never }.SelectMany(a => new[] { script, delete }.Select(c => ReadAloud.NeedsClick(c, a)))));
+            Check("shutdown always asks", "True", ReadAloud.NeedsClick(new Command("shutdown"), Config.Never).ToString());
+            Check("unknown setting asks", "True", ReadAloud.NeedsClick(script, "x").ToString());
         }
 
         static void TestParser(CommandParser parser)
@@ -615,7 +752,7 @@ namespace HeyPC
             t("wie alt ist Taylor Swift", "person: age | Taylor Swift");
             t("wann ist Goethe gestorben", "person: died | Goethe");
             t("wer war Marie Curie", "person: who | Marie Curie");
-            t("wer ist die Bundeskanzlerin", "-");
+            t("wer ist die Bundeskanzlerin", "fact: government | Deutschland");
             t("wer ist da", "-");
             t("wann bin ich geboren", "-");
             t("wann ist meine Mutter geboren", "-");
@@ -777,7 +914,7 @@ namespace HeyPC
                 };
                 t("Claude, suche auf YouTube nach Minecraft Tutorial", "youtube_search: Minecraft Tutorial");
                 t("Claude, schreibe Hallo Mama, ich komme heute später nach Hause", "type_text: Hallo Mama, ich komme heute später nach Hause");
-                t("Claude, wie viel Speicherplatz habe ich noch auf der Festplatte", "wie viel Speicherplatz habe ich noch auf der Festplatte");
+                t("Claude, wie viel Speicherplatz habe ich noch auf der Festplatte", "pc_info: disk");
                 t("Claude, öffne Discord und danach Spotify", "open_app: Discord + open_app: Spotify");
                 t("Claude, öffne Spotify und Discord", "open_app: Spotify + open_app: Discord");
                 t("Claude, halte die Musik an", "media_pause: music");
@@ -837,7 +974,7 @@ namespace HeyPC
                 using (var listener = new WakeListener(new[] { wake }, WakeSpotter.Threshold))
                 {
                     string got = "";
-                    listener.Spotted += () => got += "heard ";
+                    listener.Spotted += clip => got += "heard ";
                     listener.OnlyWakeWord += () => got += "alone ";
                     listener.Said += (wav, seconds, withWord) => got += withWord ? "sentence " : "without ";
                     var random = new Random(1);
@@ -1010,7 +1147,7 @@ namespace HeyPC
                 t("öffne Discord", "open_app: Discord");
                 t("mach einen Screenshot", "screenshot");
                 t("öffne YouTube", "open_url: https://www.youtube.com");
-                t("wie wird morgen das Wetter in Hamburg", "free");
+                t("wie wird morgen das Wetter in Hamburg", "weather: 1 | Hamburg");
                 voice.Awake = false;
                 t("mach einen Screenshot", "ignored");
             }

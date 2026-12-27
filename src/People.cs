@@ -79,7 +79,11 @@ namespace HeyPC
         // "Dann wurde ... geboren" and "wann wurde ... gewonnen" are what Whisper makes of it.
         static readonly string[][] German =
         {
-            new[] { Born, @"^(?:und )?(?:wann|dann|wenn|in welchem Jahr) (?:ist|wurde|war)(?: denn| eigentlich| gerade)? (.+?)(?: eigentlich| denn)? (?:geboren|geborn|gewonnen|zur Welt gekommen)(?: worden)?$" },
+            // "Claude" can swallow the "wann" as well.
+            new[] { Born, @"^(?:und )?(?:(?:wann|dann|wenn|van|in welchem Jahr) )?(?:ist|is|wurde|war)(?: denn| eigentlich| gerade)? (.+?)(?: eigentlich| denn)? (?:geboren|geborn|zur Welt gekommen)(?: worden)?$" },
+            // "geworden", but not "Präsident geworden"
+            new[] { Born, @"^(?:und )?(?:wann|dann|wenn) (?:ist|wurde|war)(?: denn| eigentlich)? (.+?)(?<!\b(?:\w*präsident\w*|\w*meister\w*|\w*kanzler\w*|\w*könig\w*|\w*sieger\w*|papst|chef\w*|berühmt|bekannt|reich|vater|mutter|star|profi|minister\w*|kaiser\w*|\w*champion|Trainer\w*|Millionär\w*|Milliardär\w*|alt|krank)) (?:geworden|gewonnen|geborgen|gebohrt|beworben)$" },
+            new[] { Born, @"^(?:und )?(?:sag mir|weißt du|ich will wissen),? wann (.+?) (?:geboren|geworden) (?:ist|wurde)$" },
             new[] { Born, @"^(?:und )?(?:wann|dann|wenn) hat(?: denn| eigentlich)? (.+?)(?: eigentlich)? Geburtstag$" },
             new[] { Born, @"^(?:wann|was|wie) ist (?:der |das )?(?:Geburtstag|Geburtsdatum) von (.+)$" },
             new[] { Born, @"^(?:der |das )?(?:Geburtstag|Geburtsdatum) von (.+)$" },
@@ -198,7 +202,7 @@ namespace HeyPC
                     p.About = Text(page, "description");
                     p.Page = "https://" + L.T("en", "de") + ".wikipedia.org/wiki/" + Uri.EscapeUriString(title.Replace(' ', '_'));
                     object picture;
-                    if (page.TryGetValue("thumbnail", out picture)) p.Picture = LoadPicture(Text((Dictionary<string, object>)picture, "source"));
+                    if (page.TryGetValue("thumbnail", out picture)) p.Picture = LoadPicture(Text((Dictionary<string, object>)picture, "source"), PictureHost);
                     return p;
                 }
                 // "wie alt ist die Erde" is about the earth and not about someone who wrote about it.
@@ -272,10 +276,10 @@ namespace HeyPC
             return (end.Success ? end.Value : t).Trim();
         }
 
-        Bitmap LoadPicture(string url)
+        internal static Bitmap LoadPicture(string url, string host)
         {
             Uri from;
-            if (!Uri.TryCreate(url, UriKind.Absolute, out from) || !from.Host.EndsWith(PictureHost) || from.Scheme != "https" && !from.IsLoopback) return null;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out from) || !from.Host.EndsWith(host) || from.Scheme != "https" && !from.IsLoopback) return null;
             try
             {
                 using (var stream = new MemoryStream(Load(url, MaxPicture)))
@@ -285,13 +289,13 @@ namespace HeyPC
             catch (Exception) { return null; } // then without
         }
 
-        static byte[] Load(string url, int most)
+        internal static byte[] Load(string url, int most)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.UserAgent = "Mozilla/5.0 (compatible; VoiceControlApp/1.0)"; // Wikipedia refuses requests without a name
             request.Timeout = request.ReadWriteTimeout = 8000;
-            request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            request.AutomaticDecompression = DecompressionMethods.GZip;
             using (WebResponse response = request.GetResponse())
             using (Stream stream = response.GetResponseStream())
             using (var all = new MemoryStream())

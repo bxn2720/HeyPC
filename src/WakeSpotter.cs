@@ -15,7 +15,7 @@ namespace HeyPC
     class WakeSpotter : IDisposable
     {
         public const int Rate = 16000;
-        public const double Threshold = 0.05;
+        public const double Threshold = 0.02;
         // The model looks at 0.32 seconds at a time and misses a word that is cut in the wrong place. So four look at
         // the same sound, each a bit later. With these settings they missed "Claude" at most once in 95 recordings of
         // synthetic voices. In an earlier test, the recognizer of Windows found it in 9 of 30.

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -80,6 +81,8 @@ namespace HeyPC
                     Process.Start(uri.AbsoluteUri);
                     return uri.Host + L.T(" is opening.", " wird geöffnet.");
 
+                case Command.Site: return await Task.Run(() => OpenSite(c.Value));
+
                 case "web_search":
                     Process.Start("https://www.google.com/search?q=" + Uri.EscapeDataString(c.Value));
                     return L.T("Searching for ", "Ich suche nach ") + c.Value + ".";
@@ -137,6 +140,15 @@ namespace HeyPC
                 case "powershell": return await Task.Run(() => RunPowerShell(c.Value));
             }
             throw new UserError(L.T("Unknown command: ", "Unbekannter Befehl: ") + c.Type);
+        }
+
+        /// <summary>By name: "Rockstar Store". Without a fitting page it shows the search results.</summary>
+        static string OpenSite(string name)
+        {
+            Uri site = Website.Find(name);
+            Process.Start(site != null ? site.AbsoluteUri : "https://www.google.com/search?q=" + Uri.EscapeDataString(name));
+            return site != null ? Regex.Replace(site.Host, "^www\\.", "") + L.T(" is opening.", " wird geöffnet.")
+                : L.T("I am not sure which site you mean, so here are the results for ", "Ich bin nicht sicher, welche Seite du meinst. Hier sind die Treffer zu ") + name + ".";
         }
 
         /// <summary>Where Windows does not have the list of players (before 2018), the key on the keyboard has to do.</summary>
@@ -235,20 +247,22 @@ namespace HeyPC
 
         static string OpenFolder(string name)
         {
-            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            string path;
-            switch (name.ToLowerInvariant())
-            {
-                case "downloads": path = Path.Combine(home, "Downloads"); break;
-                case "documents": path = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments); break;
-                case "pictures": path = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures); break;
-                case "music": path = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic); break;
-                case "videos": path = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos); break;
-                case "desktop": path = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); break;
-                default: throw new UserError(L.T("I do not know this folder.", "Diesen Ordner kenne ich nicht."));
-            }
-            Process.Start("explorer.exe", "\"" + path + "\"");
+            Process.Start("explorer.exe", "\"" + PathOf(name) + "\"");
             return name + L.T(" is opening.", " wird geöffnet.");
+        }
+
+        public static string PathOf(string folder)
+        {
+            switch (folder.ToLowerInvariant())
+            {
+                case "downloads": return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+                case "documents": return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                case "pictures": return Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+                case "music": return Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+                case "videos": return Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+                case "desktop": return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            }
+            throw new UserError(L.T("I do not know this folder.", "Diesen Ordner kenne ich nicht."));
         }
 
         public static string TypeText(string text)

@@ -101,6 +101,15 @@ namespace HeyPC
             t.Controls.Add(sensitivityLabel);
             t.Controls.Add(sensitivity);
             t.Controls.Add(Help(L.T("Lower: reacts more easily, but also by accident.", "Niedriger: reagiert schneller, aber öfter aus Versehen.")));
+            string speech = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "setup-whisper.cmd");
+            if (!WhisperServer.Installed && System.IO.File.Exists(speech) && System.IO.File.Exists(System.IO.Path.Combine(Environment.SystemDirectory, "nvcuda.dll")))
+            {
+                var large = Theme.Button(L.T("Get the large speech model (1.3 GB) …", "Großes Sprachmodell laden (1,3 GB) …"));
+                large.Margin = new Padding(0, 14, 0, 0);
+                large.Click += (s, e) => System.Diagnostics.Process.Start(speech, "gpu");
+                t.Controls.Add(large);
+                t.Controls.Add(Help(L.T("Understands noticeably better and answers faster. Runs on your NVIDIA graphics card and takes about 1 GB of its memory.", "Versteht deutlich besser und antwortet schneller. Läuft auf deiner NVIDIA-Grafikkarte und belegt etwa 1 GB von ihrem Speicher.")));
+            }
 
             Title(t, L.T("Voice and language", "Stimme und Sprache"));
             var speak = new CheckBox { Text = L.T("Read answers aloud", "Antworten vorlesen"), Checked = config.SpeakReplies, AutoSize = true };
@@ -172,14 +181,34 @@ namespace HeyPC
             foreach (Control c in new Control[] { language, sensitivity, voice, speed, service })
                 c.MouseWheel += (s, e) => ((HandledMouseEventArgs)e).Handled = true;
 
+            Title(t, L.T("Weather", "Wetter"));
+            var place = Field(t, L.T("Place", "Ort"), L.T("Used when you ask about the weather without naming a place. Only the place goes to Open-Meteo.", "Gilt, wenn du ohne Ort nach dem Wetter fragst. Nur der Ort geht an Open-Meteo."), config.Place);
+
             Title(t, L.T("Free-form commands", "Freie Befehle"));
             var useApp = new RadioButton { Text = L.T("Through the Claude app (no API key)", "Über die Claude-App (ohne API-Key)"), AutoSize = true, Checked = !config.UseApi };
             var useApi = new RadioButton { Text = L.T("Through the Claude API (needs a key, costs extra)", "Über die Claude-API (braucht einen Key, kostet extra)"), AutoSize = true, Checked = config.UseApi };
             var connect = Theme.Button(L.T("Connect to the Claude app …", "Mit der Claude-App verbinden …"));
             connect.Click += (s, e) => ShowExtension();
+            var autoSend = new CheckBox { Text = L.T("Send to the Claude app without asking", "Ohne Nachfrage an die Claude-App abschicken"), AutoSize = true, Checked = config.AutoSend };
             t.Controls.Add(useApp);
+            t.Controls.Add(autoSend);
             t.Controls.Add(connect);
             t.Controls.Add(useApi);
+            var asks = new[] { Config.Changes, Config.Always, Config.Never };
+            var ask = list(L.T("When Claude wants to run a script on this PC", "Wenn Claude auf diesem PC ein Skript ausführen will"));
+            ask.Width = FieldWidth;
+            ask.Items.AddRange(new object[] { L.T("Ask when it could change something, such as files", "Fragen, wenn es etwas ändern könnte, etwa Dateien"), L.T("Always ask", "Immer fragen"), L.T("Never ask (risky)", "Nie fragen (riskant)") });
+            var askHelp = Help("");
+            t.Controls.Add(askHelp);
+            ask.SelectedIndexChanged += (s, e) =>
+            {
+                askHelp.ForeColor = ask.SelectedIndex == 2 ? Theme.Error : Theme.Muted;
+                askHelp.Text = ask.SelectedIndex == 2 ? L.T("Claude can then change and delete files without you seeing it first. A misheard sentence is enough. Shutting down still asks.", "Claude kann dann Dateien ändern und löschen, ohne dass du es vorher siehst. Dafür reicht ein falsch verstandener Satz. Herunterfahren fragt weiterhin.")
+                    : ask.SelectedIndex == 1 ? L.T("You see every script before it runs.", "Du siehst jedes Skript, bevor es läuft.")
+                    : L.T("Scripts that only look something up run at once. HeyPC asks about everything else, also when it is not sure.", "Skripte, die nur etwas nachsehen, laufen sofort. Bei allem anderen fragt HeyPC, auch im Zweifel.");
+            };
+            ask.SelectedIndex = Math.Max(0, Array.IndexOf(asks, config.AskBefore));
+            ask.MouseWheel += (s, e) => ((HandledMouseEventArgs)e).Handled = true;
             var key = Field(t, L.T("Claude API key (optional)", "Claude-API-Key (optional)"), L.T("Only for the Claude API. Stored encrypted on this PC.", "Nur für die Claude-API. Wird verschlüsselt auf diesem PC gespeichert."), "");
             key.UseSystemPasswordChar = true;
             var removeKey = new CheckBox { Text = L.T("Delete the stored key", "Gespeicherten Key löschen"), AutoSize = true, Visible = !string.IsNullOrEmpty(config.ApiKeyProtected) };
@@ -211,6 +240,9 @@ namespace HeyPC
                 config.WakeWord = word;
                 config.Culture = culture;
                 config.UseApi = useApi.Checked;
+                config.AutoSend = autoSend.Checked;
+                config.AskBefore = asks[ask.SelectedIndex];
+                config.Place = place.Text.Trim();
                 config.MinConfidence = sensitivity.Value / 100.0;
                 config.SpeakReplies = speak.Checked;
                 config.Voice = voices[voice.SelectedIndex];

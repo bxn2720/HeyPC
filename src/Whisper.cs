@@ -32,7 +32,7 @@ namespace HeyPC
             language = config.Culture.Split('-')[0];
             // Words Whisper should expect. It also makes it spell the wake word the way we do.
             string wake = config.WakeWord.Replace("\"", "").Replace("\\", "");
-            prompt = wake + L.T(", open YouTube. ", ", öffne YouTube. ") + wake + L.T(", search for Minecraft.", ", suche nach Minecraft.") + " Discord, Spotify, Steam, Chrome, GitHub, PowerShell, Apple Music, Playlist auf Shuffle.";
+            prompt = wake + L.T(", open YouTube. ", ", öffne YouTube. ") + wake + L.T(", when was Albert Einstein born? ", ", wann ist Albert Einstein geboren? ") + wake + L.T(", search for Minecraft.", ", suche nach Minecraft.") + " Discord, Spotify, Steam, Chrome, GitHub, PowerShell, Apple Music, Playlist auf Shuffle.";
             // Names of games are hard to spell. Whisper reads only the last 200 tokens or so, hence the limit.
             string games = "";
             foreach (string game in apps.Games)
@@ -45,9 +45,8 @@ namespace HeyPC
         {
             string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "whisper");
             string exe = Path.Combine(dir, "whisper-cli.exe");
-            if (!File.Exists(exe)) return null;
-            string model = Directory.GetFiles(dir, "ggml-*.bin").OrderBy(f => f).FirstOrDefault();
-            return model == null ? null : new Whisper(exe, model, config, apps);
+            string model = File.Exists(exe) ? Directory.GetFiles(dir, "ggml-*.bin").OrderBy(f => f).FirstOrDefault() : null;
+            return model == null && !WhisperServer.Installed ? null : new Whisper(exe, model, config, apps);
         }
 
         /// <summary>Known commands run at once. Whisper is for what Windows is bad at: free speech.</summary>
@@ -136,6 +135,79 @@ namespace HeyPC
             return begins || rest.Length > 0 && parser.ParseAll(rest) != null ? rest : null;
         }
 
+        /// <summary>
+        /// Was that sentence meant for us? The large model expects the wake word and sometimes hears it in "Klaus und
+        /// Claudia waren ...". So before a free sentence is sent to Claude, it listens again without expecting anything.
+        /// </summary>
+        public bool MeantForUs(byte[] wav, string rest)
+        {
+            return !AboutOthers(rest, Clean(WhisperServer.Transcribe(wav, language, "") ?? ""));
+        }
+
+        /// <param name="rest">What came after the wake word.</param>
+        /// <param name="plain">The whole sentence, heard without expecting the wake word.</param>
+        public static bool AboutOthers(string rest, string plain)
+        {
+            // Without that expectation, "Claude" often becomes "Claudi", "Klar" or "Glaubt", but not "Klaus".
+            string goesOn = L.T("(?:and|was|were|said|had)", "(?:und|war|waren|sagte|meinte|hatte|hatten)");
+            return Regex.IsMatch(rest, "^" + goesOn + @"\b", RegexOptions.IgnoreCase) || Regex.IsMatch(plain, @"^\W*(?:Klaus\b|\w+ " + goesOn + @"\b)", RegexOptions.IgnoreCase);
+        }
+
+        /// <summary>
+        /// Listens to the wake word itself once more, in about 0.1 seconds. The small wake word model also takes "die Cloud",
+        /// "aufs Klo" and "klaut" for "Claude". Null without the large model.
+        /// </summary>
+        public bool? HearsWakeWord(byte[] wav, IList<string> wakeWords)
+        {
+            // Offering the words that sound alike makes it decide between them instead of always writing "Claude".
+            string choice = wakeWords.Contains("Claude", StringComparer.OrdinalIgnoreCase) ? L.T("Klaus, Claude, clear, cloud, loud, clothes.", "Klaus, Claude, klar, Cloud, laut, glaube.") : wakeWords[0] + ".";
+            string text = WhisperServer.Transcribe(Wav.WithSilence(wav), language, choice);
+            if (text == null) return null;
+            text = Clean(text);
+            // In noise it sometimes only repeats the choice. "Klaus, Claude" is still its way to say that it was one of them.
+            string[] offered = choice.Split(',');
+            if (offered.Length > 2 && text.StartsWith(string.Join(",", offered.Take(3)))) return false;
+            return offered.Length > 2 && text.StartsWith(string.Join(",", offered.Take(2))) || IsWakeWord(wakeWords, text);
+        }
+
+        /// <summary>Is the wake word in these few words, and not as "die Cloud" or "das klaut er"?</summary>
+        public static bool IsWakeWord(IList<string> wakeWords, string text)
+        {
+            string[] words = text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries), wakes = wakeWords.Select(w => Bones(w.Split(' ').Last())).Distinct().ToArray();
+            string rest;
+            for (int i = 0; i < words.Length; i++)
+            {
+                string word = Bones(words[i]);
+                bool exact = wakes.Contains(word) || Voice.StripWakeWord(wakeWords, string.Join(" ", words.Skip(i)), out rest);
+                // "Claude, wer hat" is sometimes written as "Cloudware hat": the question word was joined to it.
+                Match joined = Regex.Match(words[i], @"^(\p{L}{4,})w\p{L}{2,}\W*$", RegexOptions.IgnoreCase);
+                bool merged = i == 0 && joined.Success && wakes.Contains(Bones(joined.Groups[1].Value));
+                if (!exact && !merged && !(i == 0 && (wakes.Any(w => Alike(word, w)) || wakes.Any(w => Near(word, w)) && !SomethingElse(words)))) continue;
+                if (i > 0 && Regex.IsMatch(words[i - 1], @"^(?:der|die|das|dem|den|des|eine?[rnms]?|mein\w*|dein\w*|unser\w*|diese\w*|dass|zur|zum|im|the|an?|my|your|our|this|that|of)$", RegexOptions.IgnoreCase)) continue;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>A single word is often misheard: "Clutch", "Klotz" and "Klaus" for "Claude".</summary>
+        static bool Near(string word, string wake)
+        {
+            return word.Length > 2 && wake.Length > 3 && word.Substring(0, 2) == wake.Substring(0, 2) && Names.Distance(word, wake) <= 1;
+        }
+
+        /// <summary>
+        /// Words that people do begin a sentence with. "Klaus" counts alone or before a question or request, "Klo" only before
+        /// one, and "klar" only before a question, because "klar, mach ich" is usual.
+        /// </summary>
+        static bool SomethingElse(string[] words)
+        {
+            string first = Regex.Replace(words[0].ToLowerInvariant(), @"[^\p{L}]", ""), next = string.Join(" ", words.Skip(1));
+            if (Regex.IsMatch(first, "^(?:klare[nrsm]?|klos|kloß|clown|close|closed|clothes|cloth|clock|clear|club|klub|claudia|claudius|claudine)$")) return true;
+            if (first == "klar") return !Request.Asks(next);
+            if (first == "klo" || first == "claudi") return !Request.Begins(next);
+            return first == "klaus" && next.Length > 0 && !Request.Begins(next);
+        }
+
         static bool Alike(string a, string b)
         {
             return a.Length > 1 && b.Length > 1 && a.Last() == b.Last() && (a == b || a.Length > 2 && a.Length == b.Length && Names.Distance(a, b) <= 1);
@@ -182,6 +254,9 @@ namespace HeyPC
         /// <summary>Returns the spoken text, or "" when there was no speech.</summary>
         public string Transcribe(byte[] wav, double seconds)
         {
+            string large = WhisperServer.Transcribe(wav, language, prompt);
+            if (large != null) return Clean(large);
+            if (model == null) throw new InvalidOperationException(L.T("The speech model is still loading. Try again in a moment.", "Das Sprachmodell lädt noch. Versuch es gleich noch einmal."));
             string file = Path.Combine(Path.GetTempPath(), "heypc-" + Guid.NewGuid().ToString("N") + ".wav");
             try
             {

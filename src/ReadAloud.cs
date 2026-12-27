@@ -23,7 +23,7 @@ namespace HeyPC
         }
 
         /// <summary>Waits for texts in the background. The handler returns the answer for Claude.</summary>
-        public static void Listen(string pipeName, Func<string, string> handler)
+        public static void Listen(string pipeName, Func<string, string> handler, Func<string> askBefore)
         {
             var thread = new Thread(() =>
             {
@@ -35,7 +35,7 @@ namespace HeyPC
                         {
                             pipe.WaitForConnection();
                             string text = new BinaryReader(pipe, Encoding.UTF8).ReadString();
-                            new BinaryWriter(pipe, Encoding.UTF8).Write(handler(text));
+                            new BinaryWriter(pipe, Encoding.UTF8).Write(text == AskSettings ? askBefore() : handler(text));
                             pipe.WaitForPipeDrain();
                         }
                     }
@@ -57,6 +57,30 @@ namespace HeyPC
                 new BinaryWriter(pipe, Encoding.UTF8).Write(text);
                 return new BinaryReader(pipe, Encoding.UTF8).ReadString();
             }
+        }
+
+        const string AskSettings = "\u0001ask-before";
+
+        /// <summary>For the extension: the setting of the app about scripts. Without an open app it is the careful one.</summary>
+        public static string AskBefore(string pipeName)
+        {
+            try
+            {
+                using (var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut))
+                {
+                    pipe.Connect(1500);
+                    new BinaryWriter(pipe, Encoding.UTF8).Write(AskSettings);
+                    return new BinaryReader(pipe, Encoding.UTF8).ReadString();
+                }
+            }
+            catch (Exception) { return Config.Always; }
+        }
+
+        /// <summary>Does this script need a click?</summary>
+        public static bool NeedsClick(Command c, string askBefore)
+        {
+            if (c.Type != "powershell") return c.NeedsConfirmation;
+            return askBefore == Config.Never ? false : askBefore != Config.Changes || !ReadOnlyScript.Check(c.Value);
         }
 
         /// <summary>Removes formatting that sounds wrong when spoken, and shortens long texts after a sentence.</summary>

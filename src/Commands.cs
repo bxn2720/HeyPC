@@ -15,7 +15,10 @@ namespace HeyPC
         public const string Send = "send";
 
         /// <summary>Questions HeyPC answers itself, on the card below the waves. Claude has no need for them.</summary>
-        public const string Calculate = "calculate", Translate = "translate", Person = "person";
+        public const string Calculate = "calculate", Translate = "translate", Person = "person", Fact = "fact", Forecast = "weather", Pc = "pc_info";
+
+        /// <summary>A website by its name, for HeyPC to find.</summary>
+        public const string Site = "open_site";
 
         public string Type;
         public string Value;
@@ -66,12 +69,12 @@ namespace HeyPC
         /// <summary>Contains freely spoken words, so a second opinion from Whisper is worth it.</summary>
         public bool HasFreeText
         {
-            get { return CanContinue || IsText || IsQuestion; }
+            get { return CanContinue || IsText || IsQuestion || Type == Site; }
         }
 
         public bool IsQuestion
         {
-            get { return Type == Calculate || Type == Translate || Type == Person; }
+            get { return Type == Calculate || Type == Translate || Type == Person || Type == Fact || Type == Forecast || Type == Pc; }
         }
 
         /// <summary>"und" may belong to the name or begin the next command.</summary>
@@ -145,14 +148,15 @@ namespace HeyPC
                 OpenArticles = new[] { "den", "die", "das", "den Ordner" },
                 CloseArticles = new[] { "den", "die", "das" },
                 Volume = new[] { "Lautstärke auf", "stelle die Lautstärke auf" },
-                FreeText = new[] { "was ist", "wie viel ist", "was sind", "was heißt", "wie sagt man", "übersetze", "wann ist", "wann wurde", "wann hat", "wie alt ist", "wer ist", "wer war", "suche nach", "suche im Internet nach", "suche auf Google nach", "suche auf YouTube nach", "schreibe", "spiele" },
+                FreeText = new[] { "welche", "wie viele", "wie hoch ist", "wie groß ist", "wie wird das Wetter", "regnet es", "wer hat", "zeig mir", "rufe", "geh auf", "warum", "erstelle", "was ist", "wie viel ist", "was sind", "was heißt", "wie sagt man", "übersetze", "wann ist", "wann wurde", "wann hat", "wie alt ist", "wer ist", "wer war", "suche nach", "suche im Internet nach", "suche auf Google nach", "suche auf YouTube nach", "schreibe", "spiele" },
                 Percent = "Prozent",
                 GameStarts = "start|starte|starter|starze|statte|startet|starte das Spiel|öffne|öffne das Spiel|spiel|spiele|spiel das Spiel|zocke".Split('|'),
                 Polite = @"^bitte\s+|\s+bitte$",
                 SetVolume = @"^(?:stell(?:e)? die )?Lautstärke auf (\d{1,3})(?: ?%| Prozent)?$",
                 SearchYouTube = @"^such(?:e)?(?: mal)?(?: (?:auf|bei|in))? YouTube nach (.+)$",
                 SearchWeb = @"^(?:such(?:e)?(?: mal)?(?: im Internet| im Web| (?:auf|bei|in) Google)? nach|google(?: mal)?(?: nach)?) (.+)$",
-                Type = @"^(?:schreib(?:e)?|tipp(?:e)?)[:,]? (.+)$",
+                // "schreib mir einen Brief" is for Claude, and so is "schreibe eine E-Mail an ..."
+                Type = @"^(?:schreib(?:e)?|tipp(?:e)?)[:,]? (?!(?:mir|uns) |(?:eine?n?|ne|nen) (?:\p{L}+ )?(?:Brief|Text|E-?Mail|Mail|Nachricht|Gedicht|Geschichte|Liste|Aufsatz|Bewerbung|Datei|Skript|Programm)\b)(.+)$",
                 CloseApp = new[] { @"^(?:schließ(?:e)?|beende) (.+)$", @"^mach(?:e)? (.+) zu$" },
                 OpenAny = new[] { @"^(?:öffne|öffnet|starte|startet|start|zeig(?:e)?(?: mir)?)(?: mal)?(?: den| die| das| meine| meinen| the)? (?:Ordner |Spiel |App )?(.+?)(?:[ -]Ordner)?$", @"^mach(?:e)? (.+) auf$", @"^(.+) (?:öffnen|starten|spielen)$" },
                 Shuffled = @"\s+(?:(?:auf|im|in|mit|per|als|und)\s+)?(?:Sc?h[ua]ff?(?:le|[aeu]ln?)|zufällig(?:er)?|Zufall|gemischt|gemixt)(?:[ -]?(?:Modus|Wiedergabe|Reihenfolge))?(?=\s|$)|\s+(?:auf|im|in|mit|per|als)\s+Zufallswiedergabe(?=\s|$)",
@@ -240,14 +244,14 @@ namespace HeyPC
                 OpenArticles = new[] { "the", "my" },
                 CloseArticles = new[] { "the" },
                 Volume = new[] { "volume to", "set the volume to" },
-                FreeText = new[] { "what is", "how much is", "how do you say", "translate", "when was", "when did", "how old is", "who is", "who was", "search for", "search the web for", "search Google for", "search YouTube for", "type", "play" },
+                FreeText = new[] { "which", "how many", "how high is", "how big is", "what is the weather", "is it raining", "who invented", "show me", "go to", "why", "create", "what is", "how much is", "how do you say", "translate", "when was", "when did", "how old is", "who is", "who was", "search for", "search the web for", "search Google for", "search YouTube for", "type", "play" },
                 Percent = "percent",
                 GameStarts = "start|start the game|open|launch|play".Split('|'),
                 Polite = @"^please\s+|,?\s+please$",
                 SetVolume = @"^(?:set )?(?:the )?volume to (\d{1,3})(?: ?%| percent)?$",
                 SearchYouTube = @"^search(?: on)? YouTube for (.+)$",
                 SearchWeb = @"^(?:search(?: the web| online|(?: on)? Google)? for|google|look up) (.+)$",
-                Type = @"^(?:type|write)[:,]? (.+)$",
+                Type = @"^(?:type|write)[:,]? (?!me |us |an? (?:\w+ )?(?:letter|text|e-?mail|message|poem|story|list|essay|file|script|program)\b)(.+)$",
                 CloseApp = new[] { @"^(?:close|quit|exit) (.+)$" },
                 OpenAny = new[] { @"^(?:open|start|launch|show me)(?: the| my)? (?:game |app )?(.+?)(?: folder)?$" },
                 Shuffled = @"\s+(?:(?:on|in|with)\s+)?(?:shuffled?|shuffle mode|random(?: order)?)(?=\s|$)",
@@ -345,6 +349,11 @@ namespace HeyPC
                 t = Regex.Replace(t, @"^macht(?= .+ (?:lauter|leiser|an|aus|auf|zu|stumm|weiter)$)", "mach", RegexOptions.IgnoreCase);
                 t = Regex.Replace(t, @"^(?:stadte|statte|starze|starte)(?=\p{L}{4,}(?: |$))", "starte ", RegexOptions.IgnoreCase);
                 t = Regex.Replace(t, @"^wie altes(?= \p{Lu})", "wie alt ist");
+                // "Claude, wann wurde" can end up as "Claudem wurde".
+                t = Regex.Replace(t, @"^e?[mn] (?=wurde |ist )", "");
+                t = Regex.Replace(t, @"^(?:ruft|rufe)(?= )", "ruf", RegexOptions.IgnoreCase);
+                t = Regex.Replace(t, @"^(zeig|schreib|öffne)t(?= )", "$1", RegexOptions.IgnoreCase);
+                t = Regex.Replace(t, @"^(regnet|schneit)['’]?s(?= |$)", "$1 es", RegexOptions.IgnoreCase);
                 t = Regex.Replace(t, @"^(?:fass?es|wass?es|was es|wase|was i|was i'?s)(?= [\d√])", "was ist", RegexOptions.IgnoreCase);
             }
             t = Regex.Replace(t, @"\bDis[ck]or[dt]\b", "Discord", RegexOptions.IgnoreCase);
@@ -421,10 +430,19 @@ namespace HeyPC
             string v = Translator.Read(t);
             if (v != null) return new Command(Command.Translate, v);
             if (Calculator.Read(t) != null) return new Command(Command.Calculate, t);
-            v = People.Read(t);
-            if (v != null) return new Command(Command.Person, v) { Said = t };
+            v = PcInfo.Read(t);
+            if (v != null) return new Command(Command.Pc, v) { Said = t };
+            v = Weather.Read(t);
+            if (v != null) return new Command(Command.Forecast, v) { Said = t };
+            v = Facts.Read(t);
+            if (v != null && !v.StartsWith("what |")) return new Command(Command.Fact, v) { Said = t };
+            string person = People.Read(t);
+            if (person != null) return new Command(Command.Person, person) { Said = t };
+            if (v != null) return new Command(Command.Fact, v) { Said = t };
             c = Message(t, p) ?? Music(t, p);
             if (c != null) return c;
+            v = Website.Read(t);
+            if (v != null) return Open(v) ?? new Command(Command.Site, v);
 
             v = Match(t, p.SetVolume);
             if (v != null) return new Command("volume_set", Math.Min(100, int.Parse(v)).ToString());

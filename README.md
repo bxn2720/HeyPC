@@ -2,7 +2,7 @@
 
 Voice control for Windows with a wake word of your choice. Say "Claude" (or your own word), then what your PC should do.
 
-> **Version 0.1.2.** Speak English or German. Wake word and commands are recognized on your PC.
+> **Version 0.1.6.** Speak English or German. Wake word and commands are recognized on your PC.
 
 ![HeyPC](docs/main.png)
 
@@ -21,7 +21,7 @@ The app follows your Windows language. You can switch between English and German
 
 ## Commands
 
-These work without an account, and all but translating, questions about people, searching and websites also offline:
+These work without an account. Websites, searching, translating, weather and questions about the world need the internet, everything else also works offline:
 
 | English | German | What happens |
 |---|---|---|
@@ -31,7 +31,7 @@ These work without an account, and all but translating, questions about people, 
 | play *song* by *artist* on Spotify | spiel *Lied* von *Artist* auf Spotify | Searches it in the Spotify app and plays it |
 | play my *name* playlist (on shuffle) on Spotify / Apple Music | spiel meine *Name*-Playlist (auf Shuffle) auf Spotify / Apple Music ab | One of your playlists |
 | open Downloads, Documents, Pictures … | öffne Downloads, Dokumente, Bilder … | Opens the folder |
-| open YouTube, GitHub, Netflix … | öffne YouTube, GitHub, Netflix … | Opens the website |
+| open YouTube, open the Rockstar Store website, go to *name* | öffne YouTube, ruf die Rockstar-Store-Webseite auf, geh auf *Name* | Finds and opens any website by its name |
 | search for … / search YouTube for … | suche nach … / suche auf YouTube nach … | Searches in the browser |
 | louder, quieter, mute, volume to 50 percent | lauter, leiser, stumm, Lautstärke auf 50 Prozent | Volume |
 | pause, continue | Pause, weiter | What you probably mean, see below |
@@ -44,12 +44,16 @@ These work without an account, and all but translating, questions about people, 
 | what is the square root of 16, 20 plus 50, 15 percent of 80 | was ist die Wurzel aus 16, 20 plus 50, 15 Prozent von 80 | Works it out on your PC |
 | what is *text* in Spanish, translate *text* into French | was heißt *Text* auf Englisch, übersetze *Text* ins Spanische | Translates, see below |
 | when was *person* born, how old is *person*, who is *person* | wann ist *Person* geboren, wie alt ist *Person*, wer ist *Person* | Picture and answer from Wikipedia |
+| how high is …, capital of …, how many people live in …, who invented …, when was … founded, what is a black hole | wie hoch ist …, Hauptstadt von …, wie viele Einwohner hat …, wer hat … erfunden, wann wurde … gegründet, was ist ein schwarzes Loch | Answer from Wikipedia and Wikidata |
+| what is the weather in *place* tomorrow, do I need an umbrella | wie wird das Wetter morgen in *Ort*, brauche ich einen Regenschirm | Forecast for up to two days ahead. HeyPC remembers the first place you name |
+| what are the five largest files in my downloads, newest downloads | welche fünf Dateien in meinen Downloads sind die größten, neueste Downloads | Looks into Downloads, Documents, Pictures, Music, Videos or the desktop |
+| how much disk space is left, how full is the battery, how long has my PC been on | wie viel Speicherplatz ist frei, wie voll ist mein Akku, seit wann läuft mein PC | |
 | what time is it, what day is it | wie spät ist es, welcher Tag ist heute | |
 | shut down the PC, restart the PC | PC herunterfahren, PC neu starten | Asks first |
 
 **What "pause" means:** if the window in front is playing something, such as a YouTube video in your browser, that is paused. Otherwise, for example during a game, HeyPC pauses the music app, and if none is playing, whatever is. "Continue" starts what you paused last. If you name no app for a playlist, HeyPC takes the one that is playing or open.
 
-**Questions:** sums, translations, birthdays, time and date are answered right away. Question and answer open up below the waves and are read aloud, so you do not need the chat.
+**Questions:** all of the questions above are answered right away. Question and answer open up below the waves and are read aloud, so you do not need the chat. What HeyPC cannot answer itself goes to Claude, see below.
 
 **Translating** goes through [MyMemory](https://mymemory.translated.net/), which is free and needs no account. In the settings you can switch to DeepL or Google Cloud Translation with your own key.
 
@@ -76,18 +80,26 @@ Whisper then handles everything you say freely: search terms, dictation and free
 | öffne Discord und danach Spotify | Öffne die Scott und danach Swardt die frei | öffne Discord und danach Spotify |
 | suche auf YouTube nach Minecraft Tutorial | suche auf YouTube nach mein Kräfte Toto Rehe | suche auf YouTube nach Minecraft Tutorial |
 
-To remove it, delete the folder `whisper`.
+**With an NVIDIA graphics card:** run `setup-whisper.cmd gpu` as well, or use the button in the settings. It downloads a much larger model (1.3 GB, also verified by checksum), which stays loaded on the card and takes about 1 GB of its memory. In a test with 125 difficult recordings of synthetic voices, it got 87 sentences exactly right, the small model 67. It took about 0.1 seconds per sentence instead of 1.3 (measured on an RTX 5080). The very first start can take a minute. Until then, the small model does the work. The large model also checks every wake word before the waves appear. In 69 recordings of talk without the wake word, but with words like "cloud" and "clothes", the waves appeared twice and nothing was carried out.
+
+To remove it, delete the folder `whisper`, or only `whisper\gpu` for the large model.
 
 ## Free-form commands with the Claude app
 
 Anything that is not in the table goes to your normal [Claude desktop app](https://claude.com/download). You need no API key.
 
-1. You say "Claude, which five files in my downloads are the largest?"
-2. HeyPC opens a new chat in the Claude app with your sentence filled in.
-3. You press Enter or say "**Claude, send it**". The Claude app does not send it by itself.
-4. Claude uses the HeyPC extension to do it on your PC, answers in the chat, and HeyPC reads you the result aloud.
+1. You say "Claude, create a shopping list on my desktop".
+2. HeyPC opens a new chat in the Claude app with your sentence filled in, sends it and brings your window back to the front.
+3. Claude uses the HeyPC extension to do it on your PC. HeyPC asks you first when something could be changed.
+4. HeyPC shows the answer below the waves and reads it aloud. The chat has it, too.
 
-**Set up the extension once:** in HeyPC, open **Settings → Connect to the Claude app**. It shows you `HeyPC.mcpb`. In the Claude app, go to **Settings → Desktop app → Extensions** (not "Plugins", which only takes ZIP files) and drag the file in, or choose **Advanced settings → Install Extension**. In older versions, the page is under **Settings → Extensions**. The Claude app may ask before it uses a tool for the first time.
+Only clear questions and requests go to Claude, such as "why is the sky blue" or "create a list". When HeyPC hears only the beginning of a sentence, such as "who has …", it asks "What did you say?" and listens again. You need no wake word for that. It asks only once. Scraps of other talk stay on your PC, and the transcript shows them. To send something in any case, say "Claude, ask Claude …" and then your sentence.
+
+HeyPC presses Enter only when it sees that the text field of the Claude app has the focus and holds your sentence. Otherwise the chat stays open, and you press Enter or say "**Claude, send it**". If you always want to do that yourself, clear **Settings → Send to the Claude app without asking**.
+
+**When HeyPC asks:** scripts that only look something up run at once. For everything else you see the script and have to click "Run". Under **Settings → When Claude wants to run a script on this PC** you can also choose to be asked always or never. Never is risky: a misheard sentence is then enough to change or delete files.
+
+**Set up the extension once:** in HeyPC, open **Settings → Connect to the Claude app**. It shows you `HeyPC.mcpb`. In the Claude app, go to **Settings → Desktop app → Extensions** (not "Plugins", which only takes ZIP files) and drag the file in, or choose **Advanced settings → Install Extension**. In older versions, the page is under **Settings → Extensions**. The Claude app has its own questions before it uses a tool. HeyPC cannot change them, but you can choose there to always allow a tool.
 
 The extension also works without your voice: just type to Claude what your PC should do. Add "read it aloud" if you want to hear the answer.
 
@@ -110,8 +122,13 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 - **Wake word and commands are recognized on your PC.** No audio is sent anywhere. For Whisper, a single sentence is stored as a temporary file for about a second and then deleted.
 - **Free-form commands** send the recognized text to the Claude app or the Claude API. The API also gets the last requests of the session, the names of your installed apps, and the output of scripts you approve. In the Claude app, Claude gets what the extension's tools return. Answers that HeyPC reads aloud stay on your PC on their way from the extension to the window.
 - **Translations** send only the words to translate to the service you chose. MyMemory stores them for a long time, so translate nothing private with it.
-- **Questions about people** send only the name to Wikipedia. The pictures come from Wikimedia.
-- **PowerShell scripts from Claude never run on their own.** HeyPC shows you the whole script, and you have to click "Run". The same goes for shutting down and restarting, and it also holds in the Claude app. You cannot confirm by voice, because a video could say "yes" too.
+- **Questions about people and things** send only the name to Wikipedia and Wikidata. The pictures come from Wikimedia.
+- **Websites** are found with DuckDuckGo, which gets only the name. This also happens when you open something that is not installed.
+- **The weather** comes from Open-Meteo, which gets only the place.
+- **Questions about your files and this PC** that HeyPC answers itself stay on your PC.
+- **PowerShell scripts from Claude that could change something** are shown to you in full, and you have to click "Run". HeyPC decides that with a list of commands that only read. Everything that is not on it counts as a change, and so do places that usually hold passwords or keys. What a script finds goes to Claude, so choose "Always ask" if you want to see every script first. You cannot confirm by voice, because a video could say "yes" too.
+- **Shutting down and restarting** always need a click.
+- **Free-form commands are sent on their own,** unless you turn that off in the settings.
 - **"Send it" only works** within 60 seconds after HeyPC filled in a chat, and only while the Claude app is in front. For Discord, the same chat still has to be open.
 - **Discord messages are never sent on their own,** not even when Claude writes them. HeyPC types into the normal Discord app and needs neither your password nor a token.
 - **All other actions run at once**, even if someone else in the room says them.
@@ -129,8 +146,10 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 - Discord finds people by the way the name is spelled. HeyPC writes nothing when the chat that opens has a different name.
 - MyMemory sometimes guesses the wrong meaning of single words. DeepL and Google have only been tested with a simulated server, not with a real key.
 - Loud music or other people talking just as loudly as you interfere with recognition, also with the wake word model.
-- Words that sound like the wake word, such as "cloud" or "clothes", can make the waves appear for a moment. HeyPC then listens more closely and usually does nothing.
+- Words that sound like the wake word, such as "cloud" or "clothes", can make the waves appear for a moment, mostly without the large speech model. HeyPC then listens more closely and usually does nothing.
 - Questions about people only find those with an article and a date of birth in Wikipedia. Others go to the Claude app.
+- Facts are only as good and as recent as in Wikidata.
+- For a website, HeyPC takes the first result. With a rare or misheard name, that can be the wrong one.
 
 ## Development
 
@@ -145,7 +164,7 @@ The self test lets the Windows voices speak commands into audio files and sends 
 |---|---|
 | `src/Voice.cs` | Wake word and speech recognition by Windows |
 | `src/WakeSpotter.cs`, `src/WakeListener.cs`, `src/Microphone.cs` | The wake word model, and recording what comes after it |
-| `src/Whisper.cs` | Better recognition of free speech |
+| `src/Whisper.cs`, `src/WhisperServer.cs` | Better recognition of free speech, on the processor or the graphics card |
 | `src/Commands.cs` | Built-in commands in both languages |
 | `src/AppIndex.cs`, `src/Steam.cs` | Finds installed apps and Steam games |
 | `src/Names.cs` | Finds the name that was meant |
@@ -155,6 +174,10 @@ The self test lets the Windows voices speak commands into audio files and sends 
 | `src/Calculator.cs` | Works out spoken sums |
 | `src/Translator.cs` | Translates with MyMemory, DeepL or Google |
 | `src/People.cs` | Looks people up in Wikipedia |
+| `src/Facts.cs`, `src/Weather.cs`, `src/Website.cs` | Facts, the weather and websites by name |
+| `src/PcInfo.cs` | Largest files, disk space and other questions about this PC |
+| `src/Request.cs` | Tells requests for Claude from other talk |
+| `src/ReadOnlyScript.cs` | Tells whether a script changes anything |
 | `src/Speaker.cs` | Speaks with the natural or the Windows voices |
 | `src/NaturalVoice.cs`, `src/NumberWords.cs` | The natural voices |
 | `src/Desktop.cs` | Windows of other programs |

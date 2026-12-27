@@ -1,5 +1,7 @@
 # Downloads whisper.cpp and a language model (about 200 MB) into the folder "whisper".
-# Both files are pinned: if a checksum differs, nothing is installed.
+# With "gpu": the large model and the version for NVIDIA graphics cards (about 1.3 GB) into "whisper\gpu".
+# All files are pinned: if a checksum differs, nothing is installed.
+param([ValidateSet('', 'gpu')][string]$Kind = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $target = Join-Path $PSScriptRoot 'whisper'
@@ -12,6 +14,20 @@ $files = @(
        Url  = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin'
        Hash = 'AE85E4A935D7A567BD102FE55AFC16BB595BDB618E11B2FC7591BC08120411BB' }
 )
+
+$program = '^(whisper-cli\.exe|whisper\.dll|ggml.*\.dll)$'
+if ($Kind -eq 'gpu') {
+    $target = Join-Path $target 'gpu'
+    $files = @(
+        @{ Name = 'whisper-bin-win-cuda-12.4.0-x64.zip'; Size = '700 MB'
+           Url  = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip'
+           Hash = '34F872CE724CA1FF0A4AFCA481853E5EE74250F8CB22153E499F953562846039' },
+        @{ Name = 'ggml-large-v3-turbo-q5_0.bin'; Size = '550 MB'
+           Url  = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin'
+           Hash = '394221709CD5AD1F40C46E6031CA61BCE88931E6E088C188294C6D5A55FFA7E2' }
+    )
+    $program = '^(whisper-server\.exe|whisper\.dll|ggml.*\.dll|cublas64_12\.dll|cublasLt64_12\.dll|cudart64_12\.dll)$'
+}
 
 function Test-Hash($path, $hash) {
     (Test-Path $path) -and (Get-FileHash $path -Algorithm SHA256).Hash -eq $hash
@@ -33,11 +49,11 @@ foreach ($f in $files) {
 
 # Only the program itself and its libraries, not the other tools in the archive.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zipPath = Join-Path $target 'whisper-bin-x64.zip'
+$zipPath = Join-Path $target $files[0].Name
 $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
 try {
     foreach ($entry in $zip.Entries) {
-        if ($entry.Name -match '^(whisper-cli\.exe|whisper\.dll|ggml.*\.dll)$') {
+        if ($entry.Name -match $program) {
             [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $target $entry.Name), $true)
         }
     }
