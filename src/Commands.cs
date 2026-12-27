@@ -27,7 +27,7 @@ namespace HeyPC
         {
             "open_app", "close_app", "open_folder", "open_url", "web_search", "youtube_search",
             "volume_up", "volume_down", "volume_set", "mute_toggle",
-            "media_playpause", "media_next", "media_prev", "play_playlist",
+            "media_playpause", "media_next", "media_prev", "play_playlist", "shuffle_playlist",
             "type_text", "screenshot", "show_desktop", "lock_pc", "tell_time", "tell_date",
             "shutdown", "restart", "powershell"
         };
@@ -41,7 +41,7 @@ namespace HeyPC
         /// <summary>Contains freely spoken words, so a second opinion from Whisper is worth it.</summary>
         public bool HasFreeText
         {
-            get { return Type == "web_search" || Type == "youtube_search" || Type == "type_text" || Type == "play_playlist"; }
+            get { return Type == "web_search" || Type == "youtube_search" || Type == "type_text" || Type == "play_playlist" || Type == "shuffle_playlist"; }
         }
 
         public override string ToString()
@@ -66,7 +66,7 @@ namespace HeyPC
         public string[] GameStarts;
 
         // For the parser. Group 1 is the interesting part.
-        public string Polite, SetVolume, SearchYouTube, SearchWeb, Type, OnSteam;
+        public string Polite, SetVolume, SearchYouTube, SearchWeb, Type, OnSteam, Shuffled;
         public string[] CloseApp, OpenAny, PlayGame, PlayPlaylist;
 
         void Add(string type, string phrases)
@@ -83,7 +83,9 @@ namespace HeyPC
         }
 
         const string GermanPlay = @"^(?:spiel|spiele|starte|start|öffne|mach|mache|hör|höre)(?: mir)?(?: mal)?(?: bitte)?(?: meine| die| eine| den| das| the)?";
-        const string GermanPlayEnd = @"(?: (?:auf|über|in|bei|mit|von|via) Apple Music)?(?: ab| an)?$";
+        // "ab" is short and often misheard.
+        const string GermanOff = "(?: (?:ab|an|auf|ap|app|up|gab|hab|aber))?$";
+        const string GermanPlayEnd = "(?: (?:auf|über|in|bei|mit|von|via) Apple Music)?" + GermanOff;
 
         static Phrases MakeGerman()
         {
@@ -104,13 +106,14 @@ namespace HeyPC
                 Type = @"^(?:schreib(?:e)?|tipp(?:e)?)[:,]? (.+)$",
                 CloseApp = new[] { @"^(?:schließ(?:e)?|beende) (.+)$", @"^mach(?:e)? (.+) zu$" },
                 OpenAny = new[] { @"^(?:öffne|öffnet|starte|startet|start|zeig(?:e)?(?: mir)?)(?: mal)?(?: den| die| das| meine| meinen| the)? (?:Ordner |Spiel |App )?(.+?)(?:[ -]Ordner)?$", @"^mach(?:e)? (.+) auf$", @"^(.+) (?:öffnen|starten|spielen)$" },
+                Shuffled = @"\s+(?:(?:auf|im|in|mit|per|als|und)\s+)?(?:Sc?h[ua]ff?(?:le|[aeu]ln?)|zufällig(?:er)?|Zufall|gemischt|gemixt)(?:[ -]?(?:Modus|Wiedergabe|Reihenfolge))?(?=\s|$)|\s+(?:auf|im|in|mit|per|als)\s+Zufallswiedergabe(?=\s|$)",
                 OnSteam = @"\s+(?:über|auf|in|mit|bei|von|via) Steam(?=$|\s+(?:ab|an|auf|öffnen|starten|spielen)$)",
                 PlayGame = new[] { @"^(?:spiel|spiele|zock|zocke)(?: mal)?(?: das)?(?: Spiel)? (.+)$" },
                 PlayPlaylist = new[]
                 {
                     GermanPlay + @"(?: Apple Music)? Playlist(?: namens)? (.+?)" + GermanPlayEnd,
                     GermanPlay + @"(?: Apple Music)? (.+?)[ -]Playlist" + GermanPlayEnd,
-                    GermanPlay + @" (.+?) (?:auf|über|in|bei|mit|von|via) Apple Music(?: ab| an)?$",
+                    GermanPlay + " (.+?) (?:auf|über|in|bei|mit|von|via) Apple Music" + GermanOff,
                     @"^(?:meine |die )?(.+?)[ -]Playlist(?: (?:auf|über|in|bei|mit|von) Apple Music)? (?:abspielen|starten|spielen)$"
                 }
             };
@@ -152,6 +155,7 @@ namespace HeyPC
                 Type = @"^(?:type|write)[:,]? (.+)$",
                 CloseApp = new[] { @"^(?:close|quit|exit) (.+)$" },
                 OpenAny = new[] { @"^(?:open|start|launch|show me)(?: the| my)? (?:game |app )?(.+?)(?: folder)?$" },
+                Shuffled = @"\s+(?:(?:on|in|with)\s+)?(?:shuffled?|shuffle mode|random(?: order)?)(?=\s|$)",
                 OnSteam = @"\s+(?:on|in|with|from|through|via) Steam$",
                 PlayGame = new[] { @"^play(?: the)?(?: game)? (.+)$" },
                 PlayPlaylist = new[]
@@ -228,8 +232,8 @@ namespace HeyPC
             v = Match(t, p.Type);
             if (v != null) return new Command("type_text", v);
 
-            v = Playlist(t, p);
-            if (v != null) return new Command("play_playlist", v);
+            c = Playlist(t, p);
+            if (c != null) return c;
 
             v = Match(t, p.CloseApp);
             if (v != null)
@@ -256,15 +260,21 @@ namespace HeyPC
             return c ?? Open(Names.Glued(without, p.GameStarts, apps.Games, onlyGames ? 1 : 0));
         }
 
-        static string Playlist(string t, Phrases p)
+        static Command Playlist(string t, Phrases p)
         {
+            // "Spiele, meine Sommer Playlist" and "die Playlist-Jazz"
+            t = Regex.Replace(t.Replace(",", ""), @"\b(Playlists?)-(?=\w)", "$1 ", RegexOptions.IgnoreCase);
             t = Regex.Replace(t, @"\bPlay[ -]?list(?:e|en|s)?\b", "Playlist", RegexOptions.IgnoreCase);
             t = Regex.Replace(t, @"\bApple[ -]?Musi[ck]\b", "Apple Music", RegexOptions.IgnoreCase);
             if (Regex.IsMatch(t, @"\b(?:Spotify|YouTube)\b", RegexOptions.IgnoreCase)) return null;
-            string name = Match(t, p.PlayPlaylist);
+            // "shuffle meine Sommer Playlist" and "spiel meine Sommer Playlist auf Shuffle"
+            string plain = Regex.Replace(Regex.Replace(t, "^(?:shuffle|mische?)(?= )", L.T("play", "spiel"), RegexOptions.IgnoreCase), p.Shuffled, "", RegexOptions.IgnoreCase);
+            bool shuffle = plain != t;
+            string name = Match(plain, p.PlayPlaylist) ?? (shuffle ? Match(plain, p.PlayGame) : null);
             if (name == null) return null;
+            if (shuffle) name = Regex.Replace(name, "^(?:meine|die|my|the) ", "", RegexOptions.IgnoreCase);
             name = name.Trim(' ', '-', '"', '„', '“', '”', '»', '«');
-            return name.Length == 0 || Regex.IsMatch(name, "^(?:meine|die|eine|my|the|a|Musik|music)$", RegexOptions.IgnoreCase) ? null : name;
+            return name.Length == 0 || Regex.IsMatch(name, "^(?:meine|die|eine|my|the|a|Musik|music)$", RegexOptions.IgnoreCase) ? null : new Command(shuffle ? "shuffle_playlist" : "play_playlist", name);
         }
 
         /// <summary>For the transcript: "öffne Juhtjuhb" is only how the German recognizer spells YouTube.</summary>

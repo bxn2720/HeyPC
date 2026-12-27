@@ -100,9 +100,10 @@ namespace HeyPC
                 case "media_prev": Press(MediaPrev, 1); return L.T("Previous track.", "Vorheriger Titel.");
 
                 case "play_playlist":
+                case "shuffle_playlist":
                     string music = apps.Find("Apple Music");
                     if (music == null) throw new UserError(L.T("Playlists need the Apple Music app.", "Für Playlists brauche ich die App Apple Music."));
-                    return await Task.Run(() => AppleMusic.Play(c.Value, () => Open(music)));
+                    return await Task.Run(() => AppleMusic.Play(c.Value, c.Type == "shuffle_playlist", () => Open(music)));
 
                 case "type_text": return TypeText(c.Value);
                 case "screenshot": return TakeScreenshot();

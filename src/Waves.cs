@@ -66,6 +66,12 @@ namespace HeyPC
         /// <summary>Microphone level, 0 to 100.</summary>
         public int Level { set { micLevel = value; } }
 
+        /// <summary>Creates the window ahead of time, so that it appears without delay later.</summary>
+        public void Prepare()
+        {
+            if (canvas == null && Handle != IntPtr.Zero) CreateCanvas();
+        }
+
         /// <summary>Something changed: look at the state and show or hide.</summary>
         public void Look()
         {

@@ -18,7 +18,7 @@ namespace HeyPC
         const string Header = "Sidebar_Header_Playlists";
 
         /// <summary>Takes a few seconds, so not on the UI thread. <paramref name="start"/> opens the app.</summary>
-        public static string Play(string spoken, Action start)
+        public static string Play(string spoken, bool shuffle, Action start)
         {
             try
             {
@@ -29,7 +29,7 @@ namespace HeyPC
                 var fold = (ExpandCollapsePattern)header.GetCurrentPattern(ExpandCollapsePattern.Pattern);
                 bool wasClosed = fold.Current.ExpandCollapseState != ExpandCollapseState.Expanded;
                 if (wasClosed) fold.Expand();
-                try { return Play(window, spoken); }
+                try { return Play(window, spoken, shuffle); }
                 finally
                 {
                     try { if (wasClosed) fold.Collapse(); } catch (Exception) { /* only looks */ }
@@ -46,7 +46,7 @@ namespace HeyPC
             return new UserError(L.T("Apple Music did not respond as expected. Please try again.", "Apple Music hat nicht wie erwartet reagiert. Versuch es bitte noch einmal."));
         }
 
-        static string Play(AutomationElement window, string spoken)
+        static string Play(AutomationElement window, string spoken, bool shuffle)
         {
             var playlists = new Dictionary<string, AutomationElement>(StringComparer.CurrentCultureIgnoreCase);
             Wait(6, () =>
@@ -65,13 +65,13 @@ namespace HeyPC
 
             ((SelectionItemPattern)playlists[found].GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
             // The button on the page before looks the same, so wait for the page with the right title.
-            AutomationElement button = Wait(10, () => PageShows(window, found) ? ById(window, "PlayButtonElement") : null);
+            AutomationElement button = Wait(10, () => PageShows(window, found) ? ById(window, shuffle ? "ShuffleButtonElement" : "PlayButtonElement") : null);
             if (button == null) throw Failed();
             Wait(5, () => button.Current.IsEnabled ? button : null);
             if (!button.Current.IsEnabled) throw new UserError(L.T("This playlist cannot be played right now: ", "Diese Playlist lässt sich gerade nicht abspielen: ") + found);
             if (!Regex.IsMatch(button.Current.Name, "Pause|Anhalten", RegexOptions.IgnoreCase)) // is already playing
                 ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            return L.T("Playing ", "Ich spiele ") + found + L.T(".", " ab.");
+            return L.T("Playing ", "Ich spiele ") + found + (shuffle ? L.T(" on shuffle.", " auf Shuffle ab.") : L.T(".", " ab."));
         }
 
         public static string Choose(string spoken, IEnumerable<string> playlists)

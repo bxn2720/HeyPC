@@ -99,7 +99,8 @@ namespace HeyPC
                         throw new UserError("Unknown key");
                     } },
                 new Tool { Name = "play_playlist", Title = "Play a playlist", Description = "Plays one of the user's playlists in the Apple Music app. Starts the app if needed.",
-                    Inputs = { { "name", Text("Name of the playlist") } }, ToCommand = a => new Command("play_playlist", Get(a, "name")) },
+                    Inputs = { { "name", Text("Name of the playlist") }, { "order", Text("Order of the songs", "normal", "shuffle") } },
+                    ToCommand = a => new Command(Get(a, "order") == "shuffle" ? "shuffle_playlist" : "play_playlist", Get(a, "name")) },
                 new Tool { Name = "save_screenshot", Title = "Save a screenshot", Description = "Saves a screenshot in Pictures\\HeyPC. The image is not returned.", ToCommand = a => new Command("screenshot") },
                 new Tool { Name = "show_desktop", Title = "Show the desktop", Description = "Minimizes all windows.", ToCommand = a => new Command("show_desktop") },
                 new Tool { Name = "lock_pc", Title = "Lock the PC", Description = "Locks the screen.", ToCommand = a => new Command("lock_pc") },

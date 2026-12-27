@@ -15,7 +15,7 @@ You need Windows 10 or 11, a microphone, and the English (US) or German language
 
 `HeyPC.exe` is not signed, so Windows may warn you the first time. If you would rather build it yourself, download the repo (**Code → Download ZIP**), unpack it and double-click `build.cmd`. It uses the compiler that ships with Windows.
 
-You can also say just "Claude", wait for the sound, and speak your command within 5 seconds. Glowing waves at the top of your main screen show that HeyPC is listening, working or speaking. The window shows a transcript of everything you said and what happened, plus all commands and the settings. Minimized, HeyPC keeps listening. Closing the window ends it.
+You can also say just "Claude", wait for the sound, and speak your command within 5 seconds. Glowing waves appear at the top of your main screen about half a second after the wake word, and stay while HeyPC is listening, working or speaking. The window shows a transcript of everything you said and what happened, plus all commands and the settings. Minimized, HeyPC keeps listening. Closing the window ends it.
 
 The app follows your Windows language. You can switch between English and German in the settings.
 
@@ -27,7 +27,7 @@ These work offline and without an account:
 |---|---|---|
 | open / close *app* | öffne / schließe *App* | Any app in your Start menu |
 | start *game* on Steam, play *game* | starte *Spiel* über Steam, spiel *Spiel* | Any installed Steam game |
-| play my *name* playlist on Apple Music | spiel meine *Name*-Playlist auf Apple Music ab | One of your playlists in the Apple Music app |
+| play my *name* playlist (on shuffle) on Apple Music | spiel meine *Name*-Playlist (auf Shuffle) auf Apple Music ab | One of your playlists in the Apple Music app |
 | open Downloads, Documents, Pictures … | öffne Downloads, Dokumente, Bilder … | Opens the folder |
 | open YouTube, GitHub, Netflix … | öffne YouTube, GitHub, Netflix … | Opens the website |
 | search for … / search YouTube for … | suche nach … / suche auf YouTube nach … | Searches in the browser |

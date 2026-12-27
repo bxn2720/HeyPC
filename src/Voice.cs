@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Speech.Recognition;
+using System.Text.RegularExpressions;
 
 namespace HeyPC
 {
@@ -56,6 +57,14 @@ namespace HeyPC
         /// <summary>Windows has recognized the first words and waits for the rest.</summary>
         public bool InSentence { get; private set; }
 
+        /// <summary>
+        /// The sentence being spoken begins with the wake word, as far as one can tell. Known about half a
+        /// second after the word, long before Heard. Until the sentence is over, it can still turn out wrong.
+        /// </summary>
+        public bool Noticed { get; private set; }
+        public event EventHandler NoticedChanged;
+        int guesses;
+
         public event EventHandler<HeardEventArgs> Heard;
         /// <summary>Raw recognizer results, for the self test log.</summary>
         public Action<string> Trace;
@@ -94,7 +103,17 @@ namespace HeyPC
             wakeFree.AppendDictation();
             Load("wake+free", new Grammar(wakeFree), false);
 
-            engine.SpeechHypothesized += (s, e) => InSentence = true;
+            engine.SpeechHypothesized += (s, e) =>
+            {
+                InSentence = true;
+                guesses++;
+                string rest;
+                double first = e.Result.Words.Count > 0 ? e.Result.Words[0].Confidence : 0;
+                // The first guess comes after half a syllable and is the wake word for "Klug" and "Kloster" too.
+                // After that, those stay below 0.1 and the real wake word is above 0.18 (measured with 24 recordings).
+                bool ours = !awake && e.Result.Grammar != null && e.Result.Grammar.Name.StartsWith("wake") && StripWakeWord(e.Result.Text, out rest);
+                SetNoticed(ours && (Noticed || guesses > 1 && first >= minConfidence * 0.25));
+            };
             engine.SpeechRecognized += OnRecognized;
             engine.SpeechRecognitionRejected += (s, e) =>
             {
@@ -103,6 +122,7 @@ namespace HeyPC
                 var heard = Unclear(e.Result);
                 rejected = rejected ?? heard;
                 if (heard != null && Heard != null) Heard(this, heard);
+                SentenceOver();
             };
             engine.AudioLevelUpdated += (s, e) => { if (Level != null) Level(this, e.AudioLevel); };
         }
@@ -207,6 +227,21 @@ namespace HeyPC
             InSentence = false;
             var heard = Interpret(e.Result);
             if (heard != null && Heard != null) Heard(this, heard);
+            SentenceOver();
+        }
+
+        /// <summary>After Heard, so that whoever listens already knows how it goes on.</summary>
+        void SentenceOver()
+        {
+            guesses = 0;
+            SetNoticed(false);
+        }
+
+        void SetNoticed(bool value)
+        {
+            if (Noticed == value) return;
+            Noticed = value;
+            if (NoticedChanged != null) NoticedChanged(this, EventArgs.Empty);
         }
 
         /// <summary>Returns null for everything that was not meant for us.</summary>
@@ -233,11 +268,11 @@ namespace HeyPC
             }
             else
             {
-                // The less there is to compare, the clearer it has to be: a whole known command
-                // is hard to hit by accident, the bare wake word is easy to hit.
+                // The bare wake word reaches 0.26 to 0.43, single words like it at most 0.12 (measured with 90
+                // recordings). A slip only costs a sound and 5 seconds, but being ignored is annoying.
                 double first = r.Words.Count > 0 ? r.Words[0].Confidence : 0;
                 double score = name == "wake+free" ? first : r.Confidence;
-                double needed = name == "wake" ? minConfidence * 0.65
+                double needed = name == "wake" ? minConfidence * 0.35
                     : name == "wake+free" ? minConfidence * 0.6
                     : minConfidence * 0.45;
                 if (!hasWake) return null;
@@ -305,6 +340,16 @@ namespace HeyPC
         bool StripWakeWord(string text, out string rest)
         {
             return StripWakeWord(wakeWords, text, out rest);
+        }
+
+        /// <summary>Removes the wake word when it was said again, before or after the command.</summary>
+        public static string WithoutRepeats(IEnumerable<string> wakeWords, string text)
+        {
+            string rest;
+            while (StripWakeWord(wakeWords, text, out rest) && rest.Length > 0) text = rest;
+            foreach (string w in wakeWords)
+                text = Regex.Replace(text, @"(?<=\w[.,!?]\s*)" + Regex.Escape(w) + @"[.,!?]*$", "", RegexOptions.IgnoreCase).TrimEnd(' ', ',');
+            return text;
         }
 
         public static bool StripWakeWord(IEnumerable<string> wakeWords, string text, out string rest)

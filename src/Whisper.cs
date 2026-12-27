@@ -29,7 +29,7 @@ namespace HeyPC
             language = config.Culture.Split('-')[0];
             // Words Whisper should expect. It also makes it spell the wake word the way we do.
             string wake = config.WakeWord.Replace("\"", "").Replace("\\", "");
-            prompt = wake + L.T(", open YouTube. ", ", öffne YouTube. ") + wake + L.T(", search for Minecraft.", ", suche nach Minecraft.") + " Discord, Spotify, Steam, Chrome, GitHub, PowerShell, Apple Music, Playlist.";
+            prompt = wake + L.T(", open YouTube. ", ", öffne YouTube. ") + wake + L.T(", search for Minecraft.", ", suche nach Minecraft.") + " Discord, Spotify, Steam, Chrome, GitHub, PowerShell, Apple Music, Playlist auf Shuffle.";
             // Names of games are hard to spell. Whisper reads only the last 200 tokens or so, hence the limit.
             string games = "";
             foreach (string game in apps.Games)
@@ -75,6 +75,7 @@ namespace HeyPC
             }
             else if (heard.AudioHasWakeWord) text = CutWakeWord(text, wakeWords, guess);
             // A known command may sound quite different to Windows, but there must have been about as much speech.
+            text = Voice.WithoutRepeats(wakeWords, text);
             if (heard.UnclearGuess != null && !Resembles(text, guess) && (parser.Parse(text) == null || guess.Length < 8 || guess.Length * 2 < text.Length)) return null;
             // "mach laute" is no command, but Windows heard "mach lauter".
             Command known = parser.Parse(text) == null ? parser.Parse(guess) : null;
@@ -119,6 +120,8 @@ namespace HeyPC
                 };
                 using (var p = Process.Start(info))
                 {
+                    // It only runs for a moment, but next to a game that would take almost twice as long.
+                    try { p.PriorityClass = ProcessPriorityClass.High; } catch (Exception) { /* just slower */ }
                     Task<string> output = p.StandardOutput.ReadToEndAsync();
                     p.StandardError.ReadToEndAsync();
                     if (!p.WaitForExit(TimeoutMs))

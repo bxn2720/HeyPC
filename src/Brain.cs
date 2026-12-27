@@ -51,7 +51,7 @@ namespace HeyPC
                 "Answer with 'reply' (one short spoken sentence in " + (L.German ? "German" : "English") + ", no Markdown) and 'actions' (what the PC should do, in order, " +
                 "or empty if an answer is enough or you have to ask back).\n\n" +
                 "Actions and their 'value':\n" +
-                "open_app, close_app: exact name from the app list, Steam games included. play_playlist: name of a playlist in Apple Music. open_folder: " + string.Join(", ", Phrases.English.Folders.Values) + ". " +
+                "open_app, close_app: exact name from the app list, Steam games included. play_playlist, shuffle_playlist: name of a playlist in Apple Music. open_folder: " + string.Join(", ", Phrases.English.Folders.Values) + ". " +
                 "open_url: address. web_search, youtube_search: search terms. volume_set: 0 to 100. " +
                 "type_text: text to type into the active window. " +
                 "powershell: a script for Windows PowerShell 5.1, for everything that has no action of its own.\n" +

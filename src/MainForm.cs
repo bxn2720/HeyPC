@@ -39,7 +39,7 @@ namespace HeyPC
 
         Voice voice;
         Whisper whisper;
-        bool micOn = true, busy, checking, quitting;
+        bool micOn = true, busy, checking, noticed, checkingNoticed, quitting;
         int moreTime;
         DateTime ignoreUntil = DateTime.MinValue;
         Prompt reading;
@@ -51,8 +51,8 @@ namespace HeyPC
             parser = new CommandParser(apps);
             executor = new Executor(apps);
             brain = new Brain(config, apps);
-            waves = new Waves(() => busy ? WaveState.Thinking
-                : voice != null && voice.Awake ? WaveState.Listening
+            waves = new Waves(() => busy || checkingNoticed ? WaveState.Thinking
+                : noticed || voice != null && voice.Awake ? WaveState.Listening
                 : synth.State == SynthesizerState.Speaking ? WaveState.Speaking : WaveState.Off);
             BuildUi();
 
@@ -67,6 +67,7 @@ namespace HeyPC
 
             Shown += (s, e) =>
             {
+                waves.Prepare();
                 ReadAloud.Listen(ReadAloud.PipeName, text => (string)Invoke(new Func<string>(() => ReadFromClaude(text))));
                 log.Add(Bubble.Note, "HeyPC", apps.Names.Count() + L.T(" apps and games found. ", " Apps und Spiele gefunden. ") + (
                     brain.Available ? L.T("Free-form commands go to the Claude API.", "Freie Befehle gehen an die Claude-API.")
@@ -205,7 +206,7 @@ namespace HeyPC
             string w = config.WakeWord;
             part(L.T("How it works", "So geht es"), L.T("Say “" + w + ", open the calculator” in one go. Or just “" + w + "”, wait for the sound and speak within 5 seconds.", "Sag „" + w + ", öffne den Rechner“ in einem Satz. Oder nur „" + w + "“, warte auf den Ton und sprich innerhalb von 5 Sekunden."));
             part(L.T("Apps, folders, websites", "Apps, Ordner, Webseiten"), L.T("open / close Spotify\nopen Downloads\nopen YouTube", "öffne / schließe Spotify\nöffne Downloads\nöffne YouTube"));
-            part(L.T("Music", "Musik"), L.T("play the playlist Party on Apple Music\npause · next song · previous song\nlouder · quieter · mute · volume to 50 percent", "spiel die Playlist Party auf Apple Music\nPause · nächstes Lied · vorheriges Lied\nlauter · leiser · stumm · Lautstärke auf 50 Prozent"));
+            part(L.T("Music", "Musik"), L.T("play the playlist Party on Apple Music\nplay my Party playlist on shuffle\npause · next song · previous song\nlouder · quieter · mute · volume to 50 percent", "spiel die Playlist Party auf Apple Music\nspiel meine Party-Playlist auf Shuffle\nPause · nächstes Lied · vorheriges Lied\nlauter · leiser · stumm · Lautstärke auf 50 Prozent"));
             part(L.T("Search and type", "Suchen und schreiben"), L.T("search for pizza recipes\nsearch YouTube for cats\ntype Hello world", "suche nach Pizzarezepten\nsuche auf YouTube nach Katzen\nschreibe Hallo Welt"));
             part("PC", L.T("take a screenshot · show the desktop · lock the PC\nwhat time is it · what day is it\nshut down / restart the computer (asks first)", "mach einen Screenshot · zeig den Desktop · sperre den PC\nwie spät ist es · welcher Tag ist heute\nPC herunterfahren / neu starten (fragt vorher)"));
             part("Claude", L.T("Everything else goes to your Claude app. Then press Enter there or say “" + w + ", send it”.", "Alles andere geht an deine Claude-App. Drück dort Enter oder sag „" + w + ", absenden“."));
@@ -252,6 +253,7 @@ namespace HeyPC
         void StartVoice()
         {
             if (voice != null) { voice.Dispose(); voice = null; }
+            noticed = false;
             whisper = Whisper.Find(config, apps);
             if (micOn)
             {
@@ -259,6 +261,7 @@ namespace HeyPC
                 {
                     voice = new Voice(config, apps) { ForWhisper = whisper != null };
                     voice.Heard += OnHeard;
+                    voice.NoticedChanged += OnNoticed;
                     voice.Level += (s, level) => { orb.Level = level; waves.Level = level; };
                     voice.ListenToMicrophone();
                 }
@@ -278,10 +281,24 @@ namespace HeyPC
             StartVoice();
         }
 
+        /// <summary>Do not listen to ourselves, and take one command at a time.</summary>
+        bool Deaf
+        {
+            get { return busy || synth.State == SynthesizerState.Speaking || DateTime.Now < ignoreUntil; }
+        }
+
+        /// <summary>Reacts to the wake word at once, while the rest of the sentence is still being spoken.</summary>
+        void OnNoticed(object sender, EventArgs e)
+        {
+            bool before = noticed;
+            noticed = voice != null && voice.Noticed && !Deaf;
+            if (noticed) SetStatus(L.T("Yes? I am listening.", "Ja? Ich höre."), L.T("Just go on talking.", "Sprich einfach weiter."), Theme.Accent);
+            else if (before && !busy && !checkingNoticed && (voice == null || !voice.Awake)) Sleep();
+        }
+
         void OnHeard(object sender, HeardEventArgs e)
         {
-            // Do not listen to ourselves, and take one command at a time.
-            if (busy || synth.State == SynthesizerState.Speaking || DateTime.Now < ignoreUntil) return;
+            if (Deaf) return;
             if (e.WakeOnly)
             {
                 WakeUp();
@@ -292,16 +309,21 @@ namespace HeyPC
             else Obey(e.Text, e.Alternatives);
         }
 
-        /// <summary>Probably not meant for us, so this runs unnoticed and blocks nothing.</summary>
+        /// <summary>Possibly not meant for us, so this blocks nothing and only shows when the wake word was noticed.</summary>
         async void CheckFirst(HeardEventArgs e)
         {
             if (checking) return;
             checking = true;
+            checkingNoticed = noticed;
+            if (checkingNoticed) SetStatus(L.T("One moment …", "Einen Moment …"), L.T("Listening more closely.", "Ich höre genauer hin."), Theme.Busy);
             string text = null;
             try { text = await Task.Run(() => whisper.Understand(e, config.AllWakeWords(), parser)); }
             catch (Exception) { /* then it does not count */ }
             checking = false;
+            bool shown = checkingNoticed;
+            checkingNoticed = false;
             if (!string.IsNullOrEmpty(text) && !busy && micOn) Obey(text, e.Alternatives);
+            else if (shown && !busy && (voice == null || !voice.Awake)) Sleep();
         }
 
         /// <summary>Lets Whisper listen to the same recording. Falls back to what Windows understood.</summary>

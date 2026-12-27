@@ -101,6 +101,8 @@ namespace HeyPC
                 t("send it", "send_to_claude");
                 t("play Hollow Knight on Steam", "open_app: Hollow Knight");
                 t("play my workout playlist", "play_playlist: workout");
+                t("play my workout playlist on shuffle", "shuffle_playlist: workout");
+                t("shuffle my workout playlist on Apple Music", "shuffle_playlist: workout");
                 t("play the playlist Road Trip on Apple Music", "play_playlist: Road Trip");
                 t("tell me a joke", "-");
 
@@ -226,6 +228,15 @@ namespace HeyPC
             t("spiel Jazz auf Apple Music", "play_playlist: Jazz");
             t("Sommer Playlist abspielen", "play_playlist: Sommer");
             t("spiel meine Playlist", "-");
+            t("Spiele, meine Sommer Playlists auf Shuffle auf Apple Music gab.", "shuffle_playlist: Sommer");
+            t("Spiel meine Sommer-Playlist auf Apple Music auf Shuffle ab", "shuffle_playlist: Sommer");
+            t("spiel die Playlist Top Hits im Shuffle-Modus", "shuffle_playlist: Top Hits");
+            t("Spiele Sommer auf Shuffle.", "shuffle_playlist: Sommer");
+            t("Spiele meine Sommer-Playlist auf Schaffal auf Apple Music ab.", "shuffle_playlist: Sommer");
+            t("starte die Playlist-Jazz auf Apple Music.", "play_playlist: Jazz");
+            t("shuffle meine Sommer Playlist", "shuffle_playlist: Sommer");
+            t("spiel meine Jazz Playlist zufällig ab", "shuffle_playlist: Jazz");
+            t("spiel meine Sommer Playlist auf Schaffel auf Apple Music ab", "shuffle_playlist: Sommer");
             t("spiel die Sommer Playlist auf Spotify", "-");
             t("spiel Musik", "media_playpause");
             t("spiel weiter", "media_playpause");
@@ -260,6 +271,9 @@ namespace HeyPC
             Check("sound note", "", Whisper.Clean(" [Musik] "));
             Check("invented subtitle", "", Whisper.Clean(" Untertitel der Amara.org-Community"));
             Func<string, string, string> compare = (whisperText, guess) => Whisper.Compare(whisperText, new HeardEventArgs { UnclearGuess = guess }, wake, parser) ?? "ignored";
+            Check("wake word again at the end", "starte Battlefield 6 über Steam.", Voice.WithoutRepeats(wake, "starte Battlefield 6 über Steam. Claude?"));
+            Check("wake word twice", "öffne YouTube", Voice.WithoutRepeats(wake, "Claude, öffne YouTube"));
+            Check("the app Claude", "öffne Claude.", Voice.WithoutRepeats(wake, "öffne Claude."));
             Check("one letter off", "mach lauter", compare("Mach laute.", "mach lauter"));
             Check("Whisper knows better", "öffne Discord.", compare("öffne Discord.", "öffne die Scott"));
             Check("known command, guess far off", "öffne YouTube.", compare("öffne YouTube.", "und lässt sie knapp"));
