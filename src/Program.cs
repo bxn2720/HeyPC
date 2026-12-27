@@ -12,7 +12,7 @@ namespace HeyPC
 {
     static class Program
     {
-        public const string Version = "0.3.0";
+        public const string Version = "1.1.0";
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);

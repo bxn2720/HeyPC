@@ -2,7 +2,7 @@
 
 Voice control for Windows with a wake word of your choice. Say "Claude" (or your own word), then what your PC should do.
 
-> **Beta 0.3.** Speak English or German. Wake word and commands are recognized on your PC.
+> **Version 1.1.** Speak English or German. Wake word and commands are recognized on your PC.
 
 ![HeyPC](docs/main.png)
 
