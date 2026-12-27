@@ -207,20 +207,55 @@ namespace HeyPC
             v = Match(t, p.CloseApp);
             if (v != null)
             {
-                string app = apps.Find(v);
+                string app = apps.Find(v) ?? apps.Find(Closest(v, apps.SpokenNames));
                 return app == null ? null : new Command("close_app", app);
             }
 
             v = Match(t, p.OpenAny);
-            if (v != null)
+            return v == null ? null : Open(v) ?? Open(Closest(v, p.Folders.Keys.Concat(Sites.Keys).Concat(apps.SpokenNames)));
+        }
+
+        Command Open(string name)
+        {
+            string found;
+            if (name == null) return null;
+            if (Phrases.Current.Folders.TryGetValue(name, out found)) return new Command("open_folder", found);
+            found = apps.Find(name);
+            if (found != null) return new Command("open_app", found);
+            return Sites.TryGetValue(name, out found) ? new Command("open_url", found) : null;
+        }
+
+        /// <summary>
+        /// The name that differs by a letter or two, such as "Rechler" for "Rechner", or null.
+        /// Short names have to be right, because there one letter makes another word.
+        /// </summary>
+        static string Closest(string spoken, IEnumerable<string> names)
+        {
+            spoken = spoken.ToLowerInvariant();
+            int allowed = spoken.Length < 5 ? 0 : spoken.Length < 10 ? 1 : 2;
+            if (allowed == 0) return null;
+            var near = names.Where(n => Math.Abs(n.Length - spoken.Length) <= allowed)
+                .Select(n => new { Name = n, Distance = Distance(spoken, n.ToLowerInvariant()) })
+                .Where(n => n.Distance <= allowed).OrderBy(n => n.Distance).ToList();
+            return near.Count == 0 || near.Count > 1 && near[0].Distance == near[1].Distance ? null : near[0].Name;
+        }
+
+        /// <summary>How many letters have to be changed, added or removed (Levenshtein).</summary>
+        static int Distance(string a, string b)
+        {
+            var row = Enumerable.Range(0, b.Length + 1).ToArray();
+            for (int i = 1; i <= a.Length; i++)
             {
-                string found;
-                if (p.Folders.TryGetValue(v, out found)) return new Command("open_folder", found);
-                found = apps.Find(v);
-                if (found != null) return new Command("open_app", found);
-                if (Sites.TryGetValue(v, out found)) return new Command("open_url", found);
+                int diagonal = row[0];
+                row[0] = i;
+                for (int j = 1; j <= b.Length; j++)
+                {
+                    int next = Math.Min(Math.Min(row[j], row[j - 1]) + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+                    diagonal = row[j];
+                    row[j] = next;
+                }
             }
-            return null;
+            return row[b.Length];
         }
 
         static string Match(string text, params string[] patterns)

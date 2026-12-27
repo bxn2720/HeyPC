@@ -54,22 +54,35 @@ namespace HeyPC
         /// The command without the wake word, "" when there was no speech, or null when
         /// it was not a command after all.
         /// </summary>
-        public string Understand(HeardEventArgs heard, IList<string> wakeWords)
+        public string Understand(HeardEventArgs heard, IList<string> wakeWords, CommandParser parser)
         {
-            string text = Transcribe(heard.Audio, heard.Seconds), rest;
-            if (heard.CheckWakeWord) return Voice.StripWakeWord(wakeWords, text, out rest) ? rest : null;
-            if (heard.AudioHasWakeWord) text = CutWakeWord(text, wakeWords, heard.UnclearGuess ?? heard.Text);
-            return heard.UnclearGuess != null && !Resembles(text, heard.UnclearGuess) ? null : text;
+            return Compare(Transcribe(heard.Audio, heard.Seconds), heard, wakeWords, parser);
+        }
+
+        /// <summary>Puts together what Whisper and Windows heard.</summary>
+        public static string Compare(string text, HeardEventArgs heard, IList<string> wakeWords, CommandParser parser)
+        {
+            string guess = heard.UnclearGuess ?? heard.Text, rest;
+            if (heard.CheckWakeWord)
+            {
+                if (!Voice.StripWakeWord(wakeWords, text, out rest)) return null;
+                text = rest;
+            }
+            else if (heard.AudioHasWakeWord) text = CutWakeWord(text, wakeWords, guess);
+            if (heard.UnclearGuess != null && !Resembles(text, guess)) return null;
+            // "mach laute" is no command, but Windows heard "mach lauter".
+            Command known = parser.Parse(text) == null ? parser.Parse(guess) : null;
+            return known != null && !known.HasFreeText && Resembles(text, guess, 0.8) ? guess : text;
         }
 
         /// <summary>Compares pairs of letters, so "öffne Jodjubel" still counts as "öffne YouTube".</summary>
-        public static bool Resembles(string a, string b)
+        public static bool Resembles(string a, string b, double needed = 0.35)
         {
             List<string> x = LetterPairs(a), y = LetterPairs(b);
             if (x.Count == 0 || y.Count == 0) return false;
             int total = x.Count + y.Count, same = 0;
             foreach (string pair in x) if (y.Remove(pair)) same++;
-            return 2.0 * same / total >= 0.35;
+            return 2.0 * same / total >= needed;
         }
 
         static List<string> LetterPairs(string s)

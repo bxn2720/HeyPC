@@ -15,7 +15,7 @@ You need Windows 10 or 11, a microphone, and the English (US) or German language
 
 `HeyPC.exe` is not signed, so Windows may warn you the first time. If you would rather build it yourself, download the repo (**Code → Download ZIP**), unpack it and double-click `build.cmd`. It uses the compiler that ships with Windows.
 
-You can also say just "Claude", wait for the sound, and speak your command within 8 seconds. When minimized, HeyPC keeps listening next to the clock. Closing the window ends it.
+You can also say just "Claude", wait for the sound, and speak your command within 8 seconds. Glowing waves at the top of your main screen show that HeyPC is listening, working or speaking. When minimized, HeyPC keeps listening next to the clock. Closing the window ends it.
 
 The app follows your Windows language. You can switch between English and German in the settings.
 
@@ -91,7 +91,7 @@ If HeyPC reacts too rarely, lower the minimum confidence. If it reacts by accide
 ## Known limits
 
 - Without Whisper, free speech is often misunderstood.
-- So far tested only with synthetic voices. Feedback with real voices and microphones is welcome.
+- Tested mostly with synthetic voices. Feedback with real voices and microphones is welcome.
 - Whisper has only been tested with German sentences.
 - Loud music or videos interfere with recognition.
 
@@ -115,6 +115,7 @@ The self test lets the Windows voices speak commands into audio files and sends 
 | `src/ReadAloud.cs` | Brings answers from the chat to the window that reads them |
 | `src/Brain.cs` | Requests to the Claude API |
 | `src/Executor.cs` | Carries out actions |
+| `src/Waves.cs`, `src/Chime.cs` | Waves at the top of the screen and the sound after the wake word |
 | `src/MainForm.cs`, `src/Dialogs.cs`, `src/L.cs` | User interface and languages |
 
 Ideas and pull requests are welcome.

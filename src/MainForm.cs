@@ -79,6 +79,7 @@ namespace HeyPC
         readonly Button micButton = Theme.Button(L.T("Turn mic off", "Mikrofon aus"));
         readonly Button stopButton = Theme.Button(L.T("Stop reading", "Vorlesen stoppen"));
         readonly NotifyIcon tray = new NotifyIcon();
+        readonly Waves waves;
 
         Voice voice;
         Whisper whisper;
@@ -92,6 +93,9 @@ namespace HeyPC
             parser = new CommandParser(apps);
             executor = new Executor(apps);
             brain = new Brain(config, apps);
+            waves = new Waves(() => busy ? WaveState.Thinking
+                : voice != null && voice.Awake ? WaveState.Listening
+                : synth.State == SynthesizerState.Speaking ? WaveState.Speaking : WaveState.Off);
             BuildUi();
 
             awakeTimer.Tick += (s, e) => Sleep();
@@ -197,6 +201,7 @@ namespace HeyPC
             {
                 if (busy && !quitting) { e.Cancel = true; return; }
                 tray.Visible = false;
+                waves.Dispose();
                 if (voice != null) voice.Dispose();
                 synth.Dispose();
             };
@@ -235,7 +240,7 @@ namespace HeyPC
                 {
                     voice = new Voice(config, apps) { ForWhisper = whisper != null };
                     voice.Heard += OnHeard;
-                    voice.Level += (s, level) => { orb.Level = level; };
+                    voice.Level += (s, level) => { orb.Level = level; waves.Level = level; };
                     voice.ListenToMicrophone();
                 }
                 catch (Exception e)
@@ -274,7 +279,7 @@ namespace HeyPC
             if (checking) return;
             checking = true;
             string text = null;
-            try { text = await Task.Run(() => whisper.Understand(e, config.AllWakeWords())); }
+            try { text = await Task.Run(() => whisper.Understand(e, config.AllWakeWords(), parser)); }
             catch (Exception) { /* then it does not count */ }
             checking = false;
             if (!string.IsNullOrEmpty(text) && !busy && micOn) Obey(text, e.Alternatives);
@@ -290,7 +295,7 @@ namespace HeyPC
             var alternatives = new List<string>(e.Alternatives);
             try
             {
-                string better = await Task.Run(() => whisper.Understand(e, config.AllWakeWords()));
+                string better = await Task.Run(() => whisper.Understand(e, config.AllWakeWords(), parser));
                 if (better.Length > 0)
                 {
                     if (e.Text.Length > 0) alternatives.Insert(0, e.Text);
@@ -309,7 +314,7 @@ namespace HeyPC
 
         void WakeUp()
         {
-            System.Media.SystemSounds.Asterisk.Play();
+            Chime.Play();
             if (voice != null) voice.Awake = true;
             awakeTimer.Stop();
             awakeTimer.Start();
@@ -334,6 +339,7 @@ namespace HeyPC
             status.Text = title;
             hint.Text = sub;
             orb.Color = color;
+            waves.Look();
         }
 
         // ---------- doing ----------
@@ -402,6 +408,11 @@ namespace HeyPC
         async Task<string> Execute(Command c)
         {
             if (c.NeedsConfirmation && !ConfirmForm.Ask(this, c)) throw new OperationCanceledException();
+            if (c.Type == "screenshot")
+            {
+                waves.HideNow();
+                await Task.Delay(100); // until Windows has redrawn the screen
+            }
             return await executor.Run(c);
         }
 
@@ -419,6 +430,7 @@ namespace HeyPC
             if (reading != null) synth.SpeakAsyncCancel(reading);
             reading = synth.SpeakAsync(text);
             stopButton.Visible = true;
+            waves.Look();
             return "HeyPC is reading it aloud.";
         }
 
@@ -432,6 +444,7 @@ namespace HeyPC
         {
             if (!config.SpeakReplies) return;
             synth.SpeakAsync(text.Length > 300 ? text.Substring(0, 300) : text);
+            waves.Look();
         }
 
         void Write(string who, string text, Color color)

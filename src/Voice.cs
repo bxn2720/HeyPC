@@ -45,6 +45,7 @@ namespace HeyPC
         readonly Grammar background;
         const double MinSeconds = 0.6;
         bool awake;
+        HeardEventArgs rejected; // for RecognizeStream, which gets no result for these
 
         /// <summary>
         /// Whisper is there: attach the recording, and after the wake word also report
@@ -95,6 +96,7 @@ namespace HeyPC
             {
                 if (Trace != null) Trace(string.Format("rejected      {0:0.00}  {1}", e.Result.Confidence, e.Result.Text));
                 var heard = Unclear(e.Result);
+                rejected = rejected ?? heard;
                 if (heard != null && Heard != null) Heard(this, heard);
             };
             engine.AudioLevelUpdated += (s, e) => { if (Level != null) Level(this, e.AudioLevel); };
@@ -181,10 +183,11 @@ namespace HeyPC
             engine.SetInputToWaveStream(wav);
             RecognitionResult result;
             HeardEventArgs heard = null;
+            rejected = null;
             // One file can hold more than one phrase, so read it to the end.
             while (heard == null && (result = SafeRecognize()) != null) heard = Interpret(result);
             engine.SetInputToNull();
-            return heard;
+            return heard ?? rejected;
         }
 
         RecognitionResult SafeRecognize()
@@ -234,7 +237,8 @@ namespace HeyPC
                 if (!hasWake) return null;
                 if (score < needed)
                 {
-                    if (!ForWhisper || name != "wake+free" || score < minConfidence * 0.25) return null;
+                    // Whisper decides. A known command may be weaker than the wake word before free speech.
+                    if (!ForWhisper || name == "wake" || score < minConfidence * (name == "wake+free" ? 0.25 : 0.1)) return null;
                     check = true;
                 }
             }
@@ -259,11 +263,12 @@ namespace HeyPC
 
         HeardEventArgs Unclear(RecognitionResult r)
         {
-            if (!awake || !ForWhisper || r == null) return null;
-            if ((r.Text ?? "").Length < 3) return null; // noise
+            if (!ForWhisper || r == null) return null;
             string guess;
-            var heard = new HeardEventArgs { AudioHasWakeWord = StripWakeWord(r.Text, out guess) };
-            heard.UnclearGuess = guess;
+            bool hasWake = StripWakeWord(r.Text, out guess);
+            if ((awake ? r.Text ?? "" : guess).Length < 3) return null; // noise
+            if (!awake && !hasWake) return null;
+            var heard = new HeardEventArgs { AudioHasWakeWord = hasWake, CheckWakeWord = !awake, UnclearGuess = guess };
             Attach(heard, r);
             return heard.Audio == null || heard.Seconds < MinSeconds ? null : heard;
         }
@@ -271,11 +276,23 @@ namespace HeyPC
         void Attach(HeardEventArgs heard, RecognitionResult r)
         {
             if (!ForWhisper || r.Audio == null) return;
-            using (var wav = new MemoryStream())
+            heard.Seconds = r.Audio.Duration.TotalSeconds;
+            var format = r.Audio.Format;
+            using (var audio = new MemoryStream())
             {
-                r.Audio.WriteToWaveStream(wav);
-                heard.Audio = wav.ToArray();
-                heard.Seconds = r.Audio.Duration.TotalSeconds;
+                if (format.BitsPerSample != 16)
+                {
+                    r.Audio.WriteToWaveStream(audio);
+                    heard.Audio = audio.ToArray();
+                    return;
+                }
+                // Windows cuts the phrase out tightly, and Whisper hears nothing in less than a second.
+                var silence = new byte[format.SamplesPerSecond / 2 * format.BlockAlign];
+                audio.Write(silence, 0, silence.Length);
+                r.Audio.WriteToAudioStream(audio);
+                audio.Seek(0, SeekOrigin.End);
+                audio.Write(silence, 0, silence.Length);
+                heard.Audio = Wav.FromSamples(audio.ToArray(), format.SamplesPerSecond, format.ChannelCount);
             }
         }
 

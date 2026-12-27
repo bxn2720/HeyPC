@@ -33,7 +33,7 @@ namespace HeyPC
                 if (all || part == "logic")
                 {
                     TestParser(parser);
-                    TestWhisperText();
+                    TestWhisperText(parser);
                     TestPlan();
                     TestClaude(apps);
                     TestClaudeApp();
@@ -182,6 +182,12 @@ namespace HeyPC
             t("absenden", "send_to_claude");
             t("öffne YouTube", "open_url: https://www.youtube.com");
             t("öffne Quatschprogramm", "-");
+            t("öffne den Rechler.", "open_app: Rechner");
+            t("öffne Download.", "open_folder: Downloads");
+            t("schließe Diskort", "close_app: Discord");
+            t("öffne Print", "open_app: Paint");
+            t("öffne Pain", "-");
+            t("öffne Discord und danach Spotify", "-");
             t("schließe Discord", "close_app: Discord");
             t("mach Discord zu", "close_app: Discord");
             t("Lautstärke auf 50 Prozent", "volume_set: 50");
@@ -198,7 +204,7 @@ namespace HeyPC
             t("", "-");
         }
 
-        static void TestWhisperText()
+        static void TestWhisperText(CommandParser parser)
         {
             Out.AppendLine("== Whisper text");
             var wake = German("Claude").AllWakeWords();
@@ -208,6 +214,10 @@ namespace HeyPC
             Check("two words", "wie spät ist es?", Whisper.CutWakeWord("Hey Cloud, wie spät ist es?", new[] { "Hey Claude" }, "wie spät ist"));
             Check("sound note", "", Whisper.Clean(" [Musik] "));
             Check("invented subtitle", "", Whisper.Clean(" Untertitel der Amara.org-Community"));
+            Func<string, string, string> compare = (whisperText, guess) => Whisper.Compare(whisperText, new HeardEventArgs { UnclearGuess = guess }, wake, parser) ?? "ignored";
+            Check("one letter off", "mach lauter", compare("Mach laute.", "mach lauter"));
+            Check("Whisper knows better", "öffne Discord.", compare("öffne Discord.", "öffne die Scott"));
+            Check("another sentence", "Mach die Lampe an.", compare("Mach die Lampe an.", "mach die Musik lauter"));
             Check("two recognizers agree", "True", Whisper.Resembles("Öffne YouTube.", "öffne Jodjubel").ToString());
             Check("agree, badly heard", "True", Whisper.Resembles("öffne Discord und danach Spotify", "Öffne die Scott und danach Swardt die frei").ToString());
             Check("invented by Whisper", "False", Whisper.Resembles("Und jetzt kommt das Video.", "hm der").ToString());
@@ -229,9 +239,9 @@ namespace HeyPC
                 {
                     HeardEventArgs h = Listen(voice, spoken);
                     if (h == null || h.Audio == null) { Check("\"" + spoken + "\"", expected, h == null ? "ignored" : "no audio"); return; }
-                    if (!Whisper.ShouldHear(h, parser)) { Check("\"" + spoken + "\" (at once)", expected, parser.Parse(h.Text).ToString()); return; }
+                    if (!h.CheckWakeWord && h.UnclearGuess == null && !Whisper.ShouldHear(h, parser)) { Check("\"" + spoken + "\" (at once)", expected, parser.Parse(h.Text).ToString()); return; }
                     var watch = System.Diagnostics.Stopwatch.StartNew();
-                    string text = whisper.Understand(h, config.AllWakeWords());
+                    string text = whisper.Understand(h, config.AllWakeWords(), parser);
                     Out.AppendLine("      Windows \"" + h.Text + "\", Whisper \"" + text + "\", " + watch.ElapsedMilliseconds + " ms" + (h.CheckWakeWord ? ", wake word checked" : ""));
                     if (text == null) { Check("\"" + spoken + "\"", expected, "ignored"); return; }
                     Command c = parser.Parse(text);
@@ -243,6 +253,10 @@ namespace HeyPC
                 t("Claude, schreibe Hallo Mama, ich komme heute später nach Hause", "type_text: Hallo Mama, ich komme heute später nach Hause");
                 t("Claude, wie viel Speicherplatz habe ich noch auf der Festplatte", "wie viel Speicherplatz habe ich noch auf der Festplatte");
                 t("Claude, öffne Discord und danach Spotify", "öffne Discord und danach Spotify");
+                t("Claude, öffne Spotify", "open_app: Spotify");
+                t("Klaus öffnet den Laden heute später", "ignored");
+                t("Klaus, schließe bitte die Tür", "ignored");
+                t("Klar, öffne ruhig das Fenster", "ignored");
                 t("Klar, das machen wir morgen zusammen", "ignored");
                 t("Die Cloud ist schon wieder voll mit Fotos", "ignored");
                 t("Klaus kommt heute später nach Hause", "ignored");
@@ -255,8 +269,10 @@ namespace HeyPC
                 foreach (int loudness in new[] { 0, 300, 3000 })
                 {
                     HeardEventArgs h = voice.RecognizeStream(Noise(loudness));
-                    Check("noise " + loudness, "ignored", h == null ? "ignored" : whisper.Understand(h, config.AllWakeWords()) ?? "ignored");
+                    Check("noise " + loudness, "ignored", h == null ? "ignored" : whisper.Understand(h, config.AllWakeWords(), parser) ?? "ignored");
                 }
+                HeardEventArgs chime = voice.RecognizeStream(new MemoryStream(Chime.Wav()));
+                Check("our own sound", "ignored", chime == null ? "ignored" : whisper.Understand(chime, config.AllWakeWords(), parser) ?? "ignored");
             }
         }
 
